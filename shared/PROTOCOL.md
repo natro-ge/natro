@@ -16,7 +16,8 @@ Device to Natro:
   {"type": "hello", "device": "pc", "label": "PC", "token": "...", "tools": [...], "files": true,
    "chat": true, "queue": true, "reminders": true, "jobs": true,
    "alerts": true, "watch_notifications": true, "questions": true, "places": true, "cards": true, "version": 300,
-   "phone_messages": true, "say": true, "works_on": "pc"}           first; tools as in tools.device_tools;
+   "phone_messages": true, "say": true, "clipboard": true, "works_on": "pc"}
+                                                                    first; tools as in tools.device_tools;
                                                                     files: it can send and receive files;
                                                                     chat: it shows the shared chat (chats.py);
                                                                     queue: it asks about requests kept for
@@ -32,6 +33,8 @@ Device to Natro:
                                                                     phone_messages: it shows the messages that
                                                                     come to the phone (below); say: it says
                                                                     what it's told to out loud (aloud.py);
+                                                                    clipboard: it shares its clipboard's text
+                                                                    (below);
                                                                     places: it checks where it is against the
                                                                     places it's sent (places.py); cards: it
                                                                     shows his cards full screen (cards.py);
@@ -40,7 +43,9 @@ Device to Natro:
                                                                     requests work, itself or the other
                                                                     device (works_on.py; none: no switch)
   {"type": "text", "id": "r1", "text": "open Chrome"}               a typed request, in English
-  {"type": "audio", "id": "r2"} + recording                         a spoken request, in Georgian
+  {"type": "audio", "id": "r2"} + recording                         a spoken request, in Georgian; with
+                                                                    "dictate": true, only its words come back
+                                                                    (dictated: text, georgian), for the chat box
   {"type": "text", "id": "r4", "text": "as Word", "files": ["C:\\...\\a.pdf"]}
                                                                     files: (a text or audio request, optional) ones
                                                                     he attached for Natro, by their full paths on
@@ -53,7 +58,7 @@ Device to Natro:
   "locked": true                                                    on a text or audio request: the phone's screen
                                                                     is locked, so anyone may have made it, and what
                                                                     only he should see (his money) isn't given
-  {"type": "answer", "id": "q1", "yes": true, "device": "phone"}    a yes or no by key or tap; device: whose
+  {"type": "answer", "id": "q1", "yes": true, "all": true, "device": "phone"}    a yes or no by key or tap (all: Yes to all); device: whose
                                                                     question it is, when it's the other's
                                                                     ("natro": a background job's, in the chat)
   {"type": "tool_result", "id": "c1", "ok": true, "result": "...",
@@ -93,7 +98,7 @@ Natro to device:
   {"type": "confirm", "id": "q1", "question": "...", "details": "...", "request": "pc:r3"}
                                                                     ask the owner yes or no; request: the chat
                                                                     entry it's for ("natro:jb1": a background
-                                                                    job's, shown there)
+                                                                    job's, shown there); many: it may offer Yes to all
   {"type": "tool_call", "id": "c1", "name": "open_app", "args": {...}, "request": "pc:r3"}
                                                                     run one of the device's tools; request:
                                                                     the chat entry it's for
@@ -111,7 +116,10 @@ Natro to device:
   reminder_snoozed after the device's reminder_snooze. Background jobs (jobs.py): job_done, titled for a
   routine's run (routines.py), and kept for a device that shows jobs when none is online. Watchers
   (watchers.py): alert, with answers on one he can answer, and alert_answered after the device's
-  alert_answer; watch_rules; from the device, notification_matched. The Settings window's keys
+  alert_answer; watch_rules; from the device, notification_matched. An alert with private (his money,
+  finance_events.py) shows only "A money notice" on a locked screen. What's open (open_items.py): open, after
+  the device's open_get. The panels beside it (panels.py): panel (name, title, summary, groups, link;
+  off when there's none), after the device's panel_get with a name (money: the PC only; gym). The Settings window's keys
   (keys.py): keys, both ways. Saying something out loud when he asks, whatever "Speak replies" says
   (aloud.py): say. Where a device's requests work, its switch (works_on.py): works_on, both ways, and online
   (which of the owner's devices are), to the devices that have it.
@@ -186,4 +194,27 @@ Natro to device:
   {"type": "file_delivered", "id": "pc-1", "to": "phone", "name": "report (1).pdf"}  the other device saved it
   {"type": "file_incoming", "id": "pc-1", "from": "pc", "name": "report.pdf", "size": 120000}
                                                                     a file from the other device: its parts follow
+```
+
+## The clipboard
+
+Text between the clipboards of devices that said "clipboard" in their hello (clipboard.py). Never kept on
+disk; for a device that's offline, the latest waits in memory for an hour.
+
+```
+Device to Natro:
+  {"type": "clipboard", "to": "phone", "text": "..."}               his clipboard, for the other device's
+  {"type": "clipboard_text", "id": "cb1", "text": "..."}            its clipboard, as asked; or with
+                                                                    "error": "..." instead of text, why it can't
+                                                                    say (the phone, with its app not in front)
+Natro to device:
+  {"type": "clipboard", "from": "pc", "text": "..."}                put this on the clipboard and say so
+                                                                    briefly; from "Natro": text she put there
+                                                                    (her reply says so)
+  {"type": "clipboard_sent", "to": "phone", "waiting": false}       his clipboard went on; waiting: that
+                                                                    device is offline, and gets it if it's
+                                                                    back within the hour
+  {"type": "clipboard_failed", "to": "phone", "message": "..."}     it didn't
+  {"type": "clipboard_request", "id": "cb1"}                        say what's on the clipboard
+                                                                    (clipboard_text)
 ```

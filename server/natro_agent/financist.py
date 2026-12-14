@@ -46,9 +46,13 @@ def echoed(content):
 
 
 class Financist:
-    """tools: what it reads with. client: Claude's. memory: what Natro remembers about him."""
+    """tools: what it reads with. client: Claude's. memory: what Natro remembers about him. instructions: its
+    instructions' file; step: its name in the log and errors (the coach, fitness.py, is the same loop with its own)."""
 
-    def __init__(self, tools, client, memory=None, model=FINANCIST_MODEL):
+    def __init__(self, tools, client, memory=None, model=FINANCIST_MODEL, instructions=INSTRUCTIONS_FILE,
+                 step="financist"):
+        self.instructions = instructions
+        self.step = step
         self.tools = {tool.name: tool for tool in tools}
         self.definitions = [tool.definition() for tool in sorted(tools, key=lambda tool: tool.name)]
         self.client = client
@@ -56,7 +60,7 @@ class Financist:
         self.model = model
 
     def _system(self):
-        system = [{"type": "text", "text": INSTRUCTIONS_FILE.read_text(encoding="utf-8").strip()}]
+        system = [{"type": "text", "text": self.instructions.read_text(encoding="utf-8").strip()}]
         remembered = self.memory.prompt_section() if self.memory else None
         if remembered:
             system.append({"type": "text", "text": identity.memory_prompt(remembered)})
@@ -91,12 +95,12 @@ class Financist:
                 results = await asyncio.gather(*(self._read(block) for block in uses))
                 messages.append({"role": "user", "content": list(results)})
         except anthropic.APIError as e:
-            log.write("error", step="financist", error=repr(e))
-            raise ToolError(f"The financist couldn't reach Claude: {type(e).__name__}.")
+            log.write("error", step=self.step, error=repr(e))
+            raise ToolError(f"The {self.step} couldn't reach Claude: {type(e).__name__}.")
         finally:
             # No amounts here: only what it took. "usd", as "cost" in the log counts toward the month by itself, and the
             # request that asked already carries this.
-            log.write("financist", steps=steps, tools=used, usd=round(spent, 6), seconds=round(time.monotonic() - started, 2))
+            log.write(self.step, steps=steps, tools=used, usd=round(spent, 6), seconds=round(time.monotonic() - started, 2))
 
     async def _call(self, system, messages, last=False):
         request = dict(model=self.model, max_tokens=MAX_TOKENS, system=system, messages=messages, tools=self.definitions,
@@ -122,6 +126,6 @@ class Financist:
             except asyncio.TimeoutError:
                 content, is_error = f"{block.name} took too long.", True
             except Exception as e:  # one failed read shouldn't end the question
-                log.write("error", step="financist", tool=block.name, error=repr(e))
+                log.write("error", step=self.step, tool=block.name, error=repr(e))
                 content, is_error = f"{block.name} failed.", True
         return {"type": "tool_result", "tool_use_id": block.id, "content": content[:RESULT_CHARS], "is_error": is_error}

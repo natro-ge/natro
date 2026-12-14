@@ -21,7 +21,7 @@ function inline(text: string): string {
         // natro:snooze/<its id>, natro:answer/phone/<its id>/yes or /no to a question on the phone, and
         // natro:reply/<its id> to a message that came to the phone (reply.rs).
         .replace(
-          /\[([^\]]+)\]\((https?:\/\/[^\s)]+|natro:(?:(?:open|show)\/\d+|snooze\/[\w-]+|reply\/[\w-]+|answer\/[\w-]+\/[\w-]+\/(?:yes|no)))\)/g,
+          /\[([^\]]+)\]\((https?:\/\/[^\s)]+|natrofinance:\/\/[\w/]+|natro:(?:(?:open|show)\/\d+|snooze\/[\w-]+|reply\/[\w-]+|answer\/[\w-]+\/[\w-]+\/(?:yes|no)))\)/g,
           '<a href="$2">$1</a>',
         )
         .replace(/(^|[\s(])(https?:\/\/[^\s<)]+[^\s<).,!?;:])/g, '$1<a href="$2">$2</a>')

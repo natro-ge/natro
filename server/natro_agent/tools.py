@@ -50,6 +50,8 @@ class Tool:
     whole: bool = False
     # How long it may take, when that's longer than a tool's usual (tool_calls.TOOL_SECONDS).
     seconds: int = 0
+    # What it returns may be text others wrote, whatever its name (an MCP server's tools): see guard.py.
+    outside: bool = False
 
     def definition(self):
         """The tool as Claude's API takes it."""

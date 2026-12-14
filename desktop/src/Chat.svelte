@@ -12,6 +12,8 @@
   import { onMount, tick } from 'svelte'
   import ChatBar, { type Replying } from './ChatBar.svelte'
   import ChatBubbles, { type Exchange, type Queued, type Question } from './ChatBubbles.svelte'
+  import ChatOpen, { type OpenGroup } from './ChatOpen.svelte'
+  import type { Heat } from './GymHeat.svelte'
   import PictureViewer from './PictureViewer.svelte'
   import { DoubleTap } from './twice'
 
@@ -33,8 +35,20 @@
     | { action: 'queued'; items: Queued[] }
     | { action: 'listening'; on: boolean }
     | { action: 'notice'; text: string }
+    | { action: 'dictated'; text: string }
+    | {
+        action: 'panel'
+        name: string
+        title: string
+        summary: string
+        groups: OpenGroup[]
+        link: string
+        off: boolean
+        heat: Heat | null
+      }
     | { action: 'replying'; replying: Replying | null }
     | { action: 'attached'; names: string[] }
+    | { action: 'open'; summary: string; groups: OpenGroup[] }
 
   let open = $state(false)
   // The modifier tapped twice that closes the chat too ("alt"), as the keybind says when it opens.
@@ -49,6 +63,18 @@
   let replying = $state<Replying | null>(null)
   // The names of the files for Natro, waiting for his next request.
   let attached = $state<string[]>([])
+  // What's open, for the panel beside the chat (asked for as it opens, and as answers come in).
+  let openSummary = $state('')
+  let openGroups = $state<OpenGroup[]>([])
+  let openKnown = $state(false) // shown only once the brain has answered (an older brain never does)
+  // Money and Gym, on the chat's other side (server/natro_agent/panels.py); one the brain hasn't isn't shown.
+  type Panel = { title: string; summary: string; groups: OpenGroup[]; link: string; heat: Heat | null }
+  const PANELS = ['money', 'gym']
+  let panels = $state<Record<string, Panel>>({})
+  let shownPanels = $derived(PANELS.filter((name) => panels[name]))
+  function askPanels() {
+    for (const name of PANELS) invoke('chat_panel', { name })
+  }
   let bar: ChatBar | undefined = $state()
   // The microphone's loudness, 0 to 1, smoothed for the eye.
   let level = $state(0)
@@ -76,6 +102,8 @@
     replying = event.replying ?? null
     attached = event.attached ?? []
     following = true
+    invoke('chat_open_items')
+    askPanels()
     if (!open) {
       // Let the closed blob be drawn once, so it rises from there.
       requestAnimationFrame(() => requestAnimationFrame(() => (open = true)))
@@ -86,6 +114,10 @@
 
   function update(exchange: Exchange) {
     const at = exchanges.findIndex((e) => e.id === exchange.id)
+    if (exchange.done && !(at >= 0 && exchanges[at].done)) {
+      invoke('chat_open_items') // it may have changed what's open
+      askPanels() // or his money (cash by voice), or his training
+    }
     if (at >= 0) exchanges[at] = exchange
     else {
       exchanges.push(exchange)
@@ -108,8 +140,8 @@
     if (list) following = list.scrollTop + list.clientHeight >= list.scrollHeight - 8
   }
 
-  function answer(question: Question, yes: boolean) {
-    invoke('chat_answer', { question: question.id, yes, device: question.device || null })
+  function answer(question: Question, yes: boolean, all = false) {
+    invoke('chat_answer', { question: question.id, yes, device: question.device || null, all })
     focusField()
   }
 
@@ -230,6 +262,8 @@
             return
           case 'notice':
             return bar?.showNotice(payload.text)
+          case 'dictated':
+            return bar?.dictated(payload.text)
           case 'replying':
             replying = payload.replying
             if (replying) focusField()
@@ -237,6 +271,15 @@
           case 'attached':
             attached = payload.names
             focusField()
+            return
+          case 'panel':
+            if (payload.off) delete panels[payload.name]
+            else panels[payload.name] = { title: payload.title, summary: payload.summary, groups: payload.groups ?? [], link: payload.link ?? '', heat: payload.heat ?? null }
+            return
+          case 'open':
+            openSummary = payload.summary
+            openGroups = payload.groups ?? []
+            openKnown = true
             return
         }
       }),
@@ -271,6 +314,15 @@
     <ChatBubbles {exchanges} {queued} {pictures} {answer} {runQueued} {openPicture} />
   </div>
 
+  <ChatOpen summary={openSummary} groups={openGroups} open={open && openKnown} />
+  {#if shownPanels.length}
+    <div class="side" class:open>
+      {#each shownPanels as name (name)}
+        <ChatOpen inline counted={false} title={panels[name].title} summary={panels[name].summary} groups={panels[name].groups} heat={panels[name].heat} open={open} />
+      {/each}
+    </div>
+  {/if}
+
   <ChatBar bind:this={bar} bind:replying {attached} {listening} {level} answering={!!waiting} onsend={() => (following = true)} />
 
   {#if viewing && pictures[viewing]}
@@ -280,7 +332,30 @@
 </main>
 
 <style>
-  /* The dock's glass (app.css), dense: there's text to read over whatever is behind it.
+  /* Money and Gym: a column on the chat's left, mirroring What's open on its right. Hidden where it's narrow. */
+  .side {
+    position: fixed;
+    bottom: 24px;
+    right: calc(50% + 392px);
+    width: 300px;
+    max-height: calc(100% - 48px);
+    overflow-y: auto;
+    scrollbar-width: none;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    gap: 12px;
+    pointer-events: none;
+  }
+  .side.open {
+    pointer-events: auto;
+  }
+  @media (max-width: 1420px) {
+    .side {
+      display: none;
+    }
+  }
+  /* Ink (app.css): white sheets with black lines, so there's text to read over whatever is behind it.
      Keep in step with chat.rs: SLIDE_OUT 640 ms. */
   :global(#app) {
     height: 100%;
@@ -294,8 +369,8 @@
     --widen: cubic-bezier(0.22, 1.12, 0.36, 1);
     --narrow: cubic-bezier(0.5, 0, 0.75, 0.3);
     --out: cubic-bezier(0.55, 0, 0.75, 0.2);
-    --amber: linear-gradient(135deg, #c27803 0%, #f5a623 100%);
-    --red: linear-gradient(135deg, #b3261e 0%, #ff453a 100%);
+    --amber: var(--signal);
+    --red: var(--problem);
     box-sizing: border-box;
     display: flex;
     flex-direction: column;

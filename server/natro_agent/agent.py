@@ -96,6 +96,8 @@ class Session:
         # A request in it was personal or risky (or came with a picture or a job's or alert's note): Sonnet
         # answers the rest of it, but for PC requests.
         self.personal = False
+        # A tool returned text others wrote (guard.py): from here on, whatever acts asks him first.
+        self.tainted = False
         self.tools = {tool.name: tool for tool in tools}
         self.tool_definitions = [tool.definition() for tool in sorted(tools, key=lambda tool: tool.name)]
         # The cache markers let the next conversation reuse the cached instructions and tools, for an hour: most
@@ -272,6 +274,9 @@ class Agent(ToolCalls, Warming):
         on_text = on_text or (lambda piece: None)
         waiting = time.monotonic()
         self.warmth.asked = waiting
+        if self._busy.locked() and not context:
+            if (reply := await self._express(text, device, on_text, on_start, timing)) is not None:
+                return reply
         async with self._busy:
             self._timing = timing or Timing()
             self._timing.wait = time.monotonic() - waiting
@@ -279,6 +284,7 @@ class Agent(ToolCalls, Warming):
                 on_start()
             self._on_step = on_step or (lambda step: None)
             self._asked, self._done = [], []
+            self._yes_to_all = False  # he said Yes to all: the rest of this request's asks are yes
             started = time.monotonic()
             before = self._mark()
             # Made on a device whose switch points at the other one (works_on.py): for the dashboard.
@@ -313,6 +319,25 @@ class Agent(ToolCalls, Warming):
                       seconds=round(reply.seconds, 2), tools=[call["tool"] for call in reply.tool_calls], **where)
             return reply
 
+    async def _express(self, text, device, on_text, on_start, timing):
+        """The express lane: while another request runs, a quick command ("pause the music", "lock the PC") doesn't
+        wait behind it. It runs on a lane of its own (a worker's state, so the running request's questions, steps and
+        timing stay its own) and stays out of the conversation, which the running request is still writing.
+        None if it isn't one: then it waits its turn."""
+        if noise(text, in_conversation=False):
+            return None
+        lane = self.worker()
+        lane._timing = timing or Timing()
+        started = time.monotonic()
+        reply = await lane._quick(text, self._header(device) + "\n" + text, device, on_text, on_start)
+        if reply is None:
+            return None
+        reply.seconds = time.monotonic() - started
+        log.write("request", device=device.name, text=text, reply=reply.text, model=reply.model, cost=0.0,
+                  voice_cost=0.0, tokens=reply.tokens, seconds=round(reply.seconds, 2),
+                  tools=[call["tool"] for call in reply.tool_calls], express=True)
+        return reply
+
     async def _respond(self, text, device, on_text, context=""):
         if noise(text, in_conversation=self.session is not None and not self.session.expired):
             reply = Reply("I didn't catch that.", "none (noise)")
@@ -338,8 +363,9 @@ class Agent(ToolCalls, Warming):
         return await self._claude_turn(self.session, with_pictures(self._with_private_notes(request), sent), device,
                                        on_text, quick.simple(text), model, keep_model=in_georgian)
 
-    async def _quick(self, text, request, device, on_text):
-        """A common short command run without a model (see quick.py), or None if it isn't one or didn't work."""
+    async def _quick(self, text, request, device, on_text, on_start=None):
+        """A common short command run without a model (see quick.py), or None if it isn't one or didn't work.
+        on_start: called once it's found to be one (the express lane's, which didn't call it before)."""
         in_conversation = self.session is not None and not self.session.expired
         found = quick.command(text, in_conversation, on_pc=works_where(device, self.devices) == "pc",
                               here=device.name)
@@ -347,6 +373,8 @@ class Agent(ToolCalls, Warming):
         if found is None or found[0] not in tools:
             return None
         name, args = found
+        if on_start:
+            on_start()
         reply = Reply("", "none (quick)")
         with self._timing.step():
             content, failed, _ = await self._call_tool(tools, name, args, device, "", reply)

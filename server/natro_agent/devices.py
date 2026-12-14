@@ -29,6 +29,7 @@ class RemoteDevice(Device):
         self.questions = bool(hello.get("questions"))
         self.phone_messages = bool(hello.get("phone_messages"))
         self.say = bool(hello.get("say"))
+        self.clipboard = bool(hello.get("clipboard"))
         self.places = bool(hello.get("places"))
         self.cards = bool(hello.get("cards"))
         self.version = hello.get("version")  # its app's build (app_updates.py), if it says
@@ -99,8 +100,12 @@ class RemoteDevice(Device):
             self.on_question(id, question, details)
 
         try:
-            answer = await self._ask("confirm", on_id=on_id, question=question, details=details, request=self.entry())
+            self.said_all = False
+            # many: the device may offer Yes to all (the rest of this request's asks, tool_calls._ask).
+            answer = await self._ask("confirm", on_id=on_id, question=question, details=details, request=self.entry(),
+                                     many=True)
             yes = bool(answer.get("yes"))
+            self.said_all = yes and bool(answer.get("all"))
             return yes
         except ToolError:  # disconnected before answering
             return False
@@ -136,4 +141,7 @@ class JobDevice(Device):
                    if isinstance(device, RemoteDevice)]
         if not devices:
             return False
-        return await self.delivery.speaker(devices).confirm(question, details)
+        speaker = self.delivery.speaker(devices)
+        yes = await speaker.confirm(question, details)
+        self.said_all = getattr(speaker, "said_all", False)
+        return yes

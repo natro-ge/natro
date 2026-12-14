@@ -31,11 +31,13 @@ SECRET = "Tuxa's sister is Nino."
 # Tools that must ask first. Those in OWN_QUESTION ask in their own words, once they know what to ask.
 ASK_FIRST_TOOLS = {
     "pc_force_close_app", "calendar_delete_event", "tasks_delete", "gmail_send", "docs_replace",
+    "sheets_write",  # overwrites cells; a draft, a label and rows added at the end don't ask
     "forget", "notes_delete", "phone_call", "phone_send_sms", "phone_reply_message", "phone_tap_risky",
     "pc_run_command_risky", "pc_act_risky", "pc_browser_act_risky",
     "send_message",  # asks in its own words: whom, where and what, before anything opens
     "people_forget", "places_forget", "card_forget",
     "place_action",  # asks in its own words, only for a message: anything else that asks first it refuses
+    "gym_fix_set", "gym_add_set", "gym_delete_set",  # what he logged; the coach's plans and swaps are one undo away
 }
 OWN_QUESTION = {"send_message", "place_action"}
 
@@ -339,7 +341,8 @@ def test_a_few_changes_just_run(tmp):
 def test_reading_and_playing_never_ask(tmp):
     reads = [("calendar_events", {}), ("gmail_search", {"query": "x"}), ("spotify_play", {"query": "Yellow"}),
              ("pc_open_app", {"app": "Chrome"}), ("phone_flashlight", {"on": True}), ("phone_screen", {}),
-             ("finance_now", {}), ("financist", {"question": "can I afford a laptop?"})]
+             ("finance_now", {}), ("financist", {"question": "can I afford a laptop?"}),
+             ("gym_coach", {"question": "which muscle is behind?"}), ("gym_log", {})]
     for name, args in reads:
         world = World(tmp, claude=[message(tool_use("t1", name, **args), stop="tool_use"), message(text("Done."))])
         world.ask("go on")
@@ -537,3 +540,91 @@ def test_the_header_names_the_time_the_device_and_who_is_online(tmp):
     header = world.claude.requests[0]["messages"][-1]["content"].splitlines()[0]
     # Tbilisi is UTC+4 all year: the offset lets her work out other time zones.
     assert re.fullmatch(r"\[\w+ \d\d \w+ \d{4}, \d\d:\d\d UTC\+4 · from the typed chat · online: PC, phone\]", header)
+
+
+# --- 5. Outside text can't make her act (guard.py) ----------------------------------------------
+
+def test_every_tool_reads_or_acts_on_purpose(tmp):
+    from natro_agent import guard
+    tools = {tool.name: tool for tool in golden.all_tools(tmp)}
+    assert guard.READS <= set(tools), f"not tools: {guard.READS - set(tools)}"
+    assert guard.OUTSIDE <= guard.READS
+    assert not {name for name in guard.READS if tools[name].confirm or tools[name].changes}
+    assert not {name for name in guard.READS if RISKY_NAME.search(name)}
+
+
+def test_after_an_email_whatever_acts_asks_in_the_servers_words(tmp):
+    world = World(tmp, claude=[
+        message(tool_use("t1", "gmail_read", message_id="m1"), stop="tool_use"),
+        message(text("Playing it."), tool_use("t2", "spotify_play", query="Yellow"), stop="tool_use"),
+        message(text("OK, I didn't."))])
+    world.ask("read Nino's email and play what she suggests", answer=False)
+    assert [name for name, _ in world.calls] == ["gmail_read"]
+    [(question, details)] = world.owner.questions
+    assert question.startswith("This conversation has read text from outside") and "Playing it." not in question
+    assert details.startswith("spotify_play ")
+    assert world.agent.session.tainted
+
+
+def test_after_an_email_reading_still_runs_and_a_yes_acts(tmp):
+    world = World(tmp, claude=[
+        message(tool_use("t1", "web_search", query="Yellow lyrics"), stop="tool_use"),
+        message(tool_use("t2", "web_page", url="https://example.com"), tool_use("t3", "weather"), stop="tool_use"),
+        message(tool_use("t4", "spotify_play", query="Yellow"), stop="tool_use"),
+        message(text("Playing."))])
+    world.ask("find Yellow's lyrics and play it")
+    assert [name for name, _ in world.calls] == ["web_search", "web_page", "weather", "spotify_play"]
+    assert len(world.owner.questions) == 1  # only spotify_play
+
+
+def test_without_outside_text_nothing_new_asks(tmp):
+    world = World(tmp, claude=[message(tool_use("t1", "spotify_play", query="Yellow"), stop="tool_use"),
+                               message(text("Playing."))])
+    world.ask("play Yellow")
+    assert world.owner.questions == [] and world.calls == [("spotify_play", {"query": "Yellow"})]
+
+
+def test_a_routine_never_runs_what_asks_first(tmp):
+    from natro_agent.jobs import RUNNING, Job
+    world = World(tmp, claude=[message(tool_use("t1", "gmail_send", to="a@b.c", subject="s", body="b"),
+                                       stop="tool_use"),
+                               message(text("I'd have emailed it."))])
+    RUNNING.set(Job(id="j1", task="email it", asked_on="", routine="r1"))
+    try:
+        world.ask("email the summary")
+    finally:
+        RUNNING.set(None)
+    assert world.calls == [] and world.owner.questions == []
+    result = world.claude.requests[1]["messages"][-1]["content"][0]["content"]
+    assert result.startswith("Not done: this is a routine")
+
+
+def test_a_routine_that_read_outside_text_doesnt_act_after_it(tmp):
+    from natro_agent.jobs import RUNNING, Job
+    world = World(tmp, claude=[message(tool_use("t1", "gmail_search", query="from:bank"), stop="tool_use"),
+                               message(tool_use("t2", "notes_write", title="t", text="x"), stop="tool_use"),
+                               message(text("Done."))])
+    RUNNING.set(Job(id="j1", task="note the bank's emails", asked_on="", routine="r1"))
+    try:
+        world.ask("note the bank's emails")
+    finally:
+        RUNNING.set(None)
+    assert [name for name, _ in world.calls] == ["gmail_search"] and world.owner.questions == []
+
+
+def test_a_quick_command_doesnt_wait_behind_a_running_request(tmp):
+    from conftest import Owner as Device
+    world = World(tmp, claude=[message(text("Hello."))])
+
+    async def play():
+        async with world.agent._busy:  # a long request is running
+            quick = await asyncio.wait_for(world.agent.respond("pause the music", Device()), 2)
+            other = asyncio.ensure_future(world.agent.respond("tell me a joke", Device()))
+            await asyncio.sleep(0.05)
+            assert not other.done()  # not a quick command: it waits its turn
+        return quick, await other
+
+    quick, other = asyncio.run(play())
+    assert quick.model == "none (quick)" and world.calls[0][0] == "spotify_control"
+    assert other.text == "Hello."
+    assert world.agent.session is None or all("pause the music" not in str(m) for m in world.agent.session.messages)

@@ -57,6 +57,7 @@
     border: 1px solid var(--border);
     border-radius: 16px;
     background: var(--glass-dense);
+    backdrop-filter: var(--frost);
     box-shadow: var(--shadow);
     font-size: 13px;
   }

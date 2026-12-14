@@ -4,7 +4,8 @@ import email
 import pytest
 
 from conftest import run
-from natro_agent.google_tools import CALENDAR, DOCS, DRIVE, GMAIL, SCOPES, SIGN_IN_AGAIN, TASKS, Google, GoogleAPI
+from natro_agent.google_tools import (CALENDAR, DOCS, DRIVE, GMAIL, SCOPES, SHEETS, SIGN_IN_AGAIN, TASKS, Google,
+                                      GoogleAPI)
 from natro_agent.tools import ToolError
 
 
@@ -177,9 +178,9 @@ def test_google_errors():
 
 def test_google_tools_risky_ones_ask():
     tools = {tool.name: tool for tool in Google(GoogleAPI(None)).tools()}
-    assert len(tools) == 17
+    assert len(tools) == 24
     assert sorted(name for name, tool in tools.items() if tool.confirm) == \
-        ["calendar_delete_event", "docs_replace", "gmail_send", "tasks_delete"]
+        ["calendar_delete_event", "docs_replace", "gmail_send", "sheets_write", "tasks_delete"]
     # Their results' first lines are the whole reply to "add a task ...": no second model call to word it.
     assert sorted(name for name, tool in tools.items() if tool.final) == ["tasks_add", "tasks_complete"]
 
@@ -226,3 +227,81 @@ def test_drive_and_docs_only_with_a_sign_in_that_allows_them():
     tools = {tool.name: tool for tool in Google(GoogleAPI(None)).tools()}
     assert {"drive_search", "drive_read", "docs_create", "docs_append", "docs_replace"} <= set(tools)
     assert tools["docs_replace"].confirm and not tools["docs_append"].confirm
+
+
+def test_drafts_labels_and_sheets_only_with_a_sign_in_that_allows_them():
+    before = {tool.name for tool in Google(GoogleAPI(None, scopes=SCOPES[:6])).tools()}
+    assert "docs_create" in before and not {"gmail_draft", "gmail_label", "sheets_read"} & before
+    now = {tool.name for tool in Google(GoogleAPI(None)).tools()}
+    assert {"gmail_draft", "gmail_labels", "gmail_label", "sheets_read", "sheets_create", "sheets_append",
+            "sheets_write"} <= now
+
+
+def test_a_draft_is_saved_in_the_thread_and_not_sent():
+    original = {"threadId": "th1", "payload": {"headers": [{"name": "Message-ID", "value": "<abc@mail>"}]}}
+    g, fake = google({("GET", f"{GMAIL}/messages/m1"): (200, original),
+                      ("POST", f"{GMAIL}/drafts"): (200, {"id": "dr1"})})
+    reply = run(g.draft_mail("nino@example.com", "Re: Dinner", "I'll be there.", reply_to="m1"))
+    assert reply.startswith("Saved a draft to nino@example.com") and "nothing was sent" in reply
+    assert not [r for r in fake.requests if r[1].endswith("/send")]
+    message = fake.requests[-1][3]["message"]
+    assert message["threadId"] == "th1"
+    assert email.message_from_bytes(base64.urlsafe_b64decode(message["raw"]))["In-Reply-To"] == "<abc@mail>"
+
+
+LABELS = {"labels": [{"id": "INBOX", "name": "INBOX", "type": "system"},
+                     {"id": "TRASH", "name": "TRASH", "type": "system"},
+                     {"id": "Label_7", "name": "Receipts", "type": "user"}]}
+
+
+def test_labels_are_listed_added_made_and_removed():
+    g, fake = google({("GET", f"{GMAIL}/labels"): (200, LABELS),
+                      ("POST", f"{GMAIL}/labels"): (200, {"id": "Label_9", "name": "Trips"})})
+    assert run(g.labels()).startswith("His labels: Receipts\n")
+    reply = run(g.label_mail(["m1", "m2"], add=["receipts", "Trips"], remove=["inbox", "UNREAD"]))
+    assert reply == "On 2 emails: added receipts, Trips and removed inbox, UNREAD."
+    assert ("POST", f"{GMAIL}/labels", None, {"name": "Trips"}) in fake.requests
+    modified = [r for r in fake.requests if r[1].endswith("/modify")]
+    assert [r[1] for r in modified] == [f"{GMAIL}/messages/m1/modify", f"{GMAIL}/messages/m2/modify"]
+    assert modified[0][3] == {"addLabelIds": ["Label_7", "Label_9"], "removeLabelIds": ["INBOX", "UNREAD"]}
+
+
+def test_labels_cant_trash_or_remove_what_isnt_there():
+    g, fake = google({("GET", f"{GMAIL}/labels"): (200, LABELS)})
+    with pytest.raises(ToolError, match="Gmail's own"):
+        run(g.label_mail("m1", add=["Trash"]))
+    with pytest.raises(ToolError, match="Gmail's own"):
+        run(g.label_mail("m1", add=["SPAM"]))
+    with pytest.raises(ToolError, match="no label 'Bills'"):
+        run(g.label_mail("m1", remove=["Bills"]))
+    with pytest.raises(ToolError, match="at least one label"):
+        run(g.label_mail(["m1"]))
+    assert not [r for r in fake.requests if r[0] == "POST"]
+
+
+def test_sheets_read_its_tabs_and_a_range():
+    meta = {"properties": {"title": "Budget"}, "sheets": [
+        {"properties": {"title": "Nov 2026", "gridProperties": {"rowCount": 100}}},
+        {"properties": {"title": "Totals", "gridProperties": {"rowCount": 20}}}]}
+    g, fake = google({("GET", f"{SHEETS}/s1"): (200, meta),
+                      ("GET", f"{SHEETS}/s1/values/'Nov%202026'"): (200, {"values": [["Date", "Lari"], ["1 Nov", 15]]}),
+                      ("GET", f"{SHEETS}/s1/values/Totals!A1:B2"): (200, {})})
+    assert run(g.sheets_read("s1")) == ("Budget; tabs: Nov 2026 (100 rows), Totals (20 rows)\n"
+                                        "'Nov 2026' (rows numbered from the range's first):\n1: Date | Lari\n2: 1 Nov | 15")
+    assert run(g.sheets_read("s1", "Totals!A1:B2")).endswith("Totals!A1:B2 is empty.")
+
+
+def test_sheets_create_append_and_write():
+    g, fake = google({("POST", SHEETS): (200, {"spreadsheetId": "s2"}),
+                      ("POST", f"{SHEETS}/s2/values/A1:append"): (200, {"updates": {"updatedRange": "Sheet1!A1:B2"}}),
+                      ("POST", f"{SHEETS}/s2/values/Sheet1!A:B:append"): (200, {}),
+                      ("PUT", f"{SHEETS}/s2/values/Sheet1!B2"): (200, {"updatedCells": 1, "updatedRange": "Sheet1!B2"})})
+    assert run(g.sheets_create("Trip costs", [["Item", "Lari"], ["Bus", 20]])) ==         "Created the Google Sheet 'Trip costs' [id s2]."
+    assert fake.requests[1][2] == {"valueInputOption": "USER_ENTERED", "insertDataOption": "INSERT_ROWS"}
+    assert fake.requests[1][3] == {"values": [["Item", "Lari"], ["Bus", 20]]}
+    # One row given alone is one row; an empty cell is sent empty.
+    assert run(g.sheets_append("s2", "Sheet1!A:B", ["Taxi", None])) == "Added 1 row."
+    assert fake.requests[2][3] == {"values": [["Taxi", ""]]}
+    assert run(g.sheets_write("s2", "Sheet1!B2", [["=SUM(B3:B9)"]])) == "Wrote 1 cells in Sheet1!B2."
+    with pytest.raises(ToolError, match="rows is a list"):
+        run(g.sheets_write("s2", "Sheet1!B2", []))

@@ -10,6 +10,8 @@ import android.view.KeyEvent
 import android.view.WindowManager
 import android.view.WindowManager.LayoutParams
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -194,13 +196,23 @@ private fun AssistantChatContent() {
                 enter = fadeIn(tween(200)),
                 exit = fadeOut(tween(120)),
             ) {
-                Box(
-                    Modifier.statusBarsPadding().padding(12.dp).size(44.dp).clip(CircleShape).background(colors.surface)
-                        .border(1.dp, colors.line, CircleShape).clickable { AssistantChat.openApp() }
-                        .semantics { contentDescription = "Open Natro" },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Logo(26.dp)
+                Row(Modifier.statusBarsPadding().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(
+                        Modifier.size(44.dp).clip(CircleShape).background(colors.surface)
+                            .border(1.dp, colors.line, CircleShape).clickable { AssistantChat.openApp() }
+                            .semantics { contentDescription = "Open Natro" },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Logo(26.dp)
+                    }
+                    Box(
+                        Modifier.size(44.dp).clip(CircleShape).background(colors.surface)
+                            .border(1.dp, colors.line, CircleShape).clickable { AssistantChat.hide() }
+                            .semantics { contentDescription = "Close" },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Glyph.Close, colors.text, size = 18.dp, weight = 2.dp)
+                    }
                 }
             }
             AnimatedVisibility(

@@ -35,7 +35,7 @@ object Markdown {
     private val NUMBERED = Regex("""^\s*(\d+)[.)]\s+(.*)$""")
     private val HEADING = Regex("""^\s*#{1,6}\s+(.*)$""")
     private val INLINE = Regex(
-        """`([^`]+)`|\[([^\]]+)]\((https?://[^\s)]+)\)|\*\*([^*]+)\*\*|__([^_]+)__|(?<![*\w])\*([^*\s][^*]*)\*(?!\*)|(https?://[^\s<)]+[^\s<).,!?;:])""",
+        """`([^`]+)`|\[([^\]]+)]\((https?://[^\s)]+|natrofinance://[\w/]+)\)|\*\*([^*]+)\*\*|__([^_]+)__|(?<![*\w])\*([^*\s][^*]*)\*(?!\*)|(https?://[^\s<)]+[^\s<).,!?;:])""",
     )
 
     fun blocks(text: String): List<Block> {

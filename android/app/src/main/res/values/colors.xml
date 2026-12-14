@@ -3,5 +3,5 @@
     <!-- The launcher icon's background, which Android always draws: dark, so the dot glows as in the dark dock. -->
     <color name="natro">#FF14171B</color>
     <!-- The app's background before Compose draws (Theme.kt's Palette). -->
-    <color name="background">#FFF4F6F4</color>
+    <color name="background">#FFFFFFFF</color>
 </resources>

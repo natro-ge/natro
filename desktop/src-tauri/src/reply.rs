@@ -626,6 +626,33 @@ fn said_text(from: &str, text: &str) -> String {
     if from.is_empty() { text.to_string() } else { format!("**From your {from}:** {text}") }
 }
 
+/// The web page for a natrofinance:// link (Finance Planner's docs/CONNECT.md), or None for one it doesn't know.
+fn finance_page(link: &str) -> Option<String> {
+    let mut parts = link.trim_matches('/').split('/');
+    let page = parts.next()?;
+    let id = parts.next().and_then(|id| id.parse::<u64>().ok());
+    let path = match page {
+        "transaction" | "activity" => "/transactions".to_string(),
+        "merchant" => format!("/merchants/{}", id?),
+        "overview" => "/".to_string(),
+        "budgets" | "goals" | "subscriptions" | "networth" | "owed" => format!("/{page}"),
+        _ => return None,
+    };
+    Some(format!("https://fin.tuxa.ge{path}"))
+}
+
+#[cfg(test)]
+mod finance_links {
+    #[test]
+    fn a_money_link_opens_its_web_page() {
+        assert_eq!(super::finance_page("merchant/12").as_deref(), Some("https://fin.tuxa.ge/merchants/12"));
+        assert_eq!(super::finance_page("transaction/5").as_deref(), Some("https://fin.tuxa.ge/transactions"));
+        assert_eq!(super::finance_page("budgets").as_deref(), Some("https://fin.tuxa.ge/budgets"));
+        assert_eq!(super::finance_page("nowhere"), None);
+        assert_eq!(super::finance_page("merchant/x"), None);
+    }
+}
+
 /// A link in a reply: opened in the browser (web links only), a file that came
 /// from the phone, opened or shown in its folder (natro:open/3, natro:show/3), a
 /// reminder's Snooze (natro:snooze/<its id>), an alert's answer (natro:alert/<its id>/going),
@@ -653,6 +680,14 @@ pub fn reply_open(app: AppHandle, url: String) {
     if url.starts_with("natro:") {
         return app.state::<std::sync::Arc<crate::files::Files>>().open_received(&url);
     }
+    // A money answer's link into the Finance app: on the PC, the same page on the web.
+    let url = match url.strip_prefix("natrofinance://") {
+        Some(link) => match finance_page(link) {
+            Some(page) => page,
+            None => return,
+        },
+        None => url,
+    };
     if !(url.starts_with("https://") || url.starts_with("http://")) {
         return;
     }

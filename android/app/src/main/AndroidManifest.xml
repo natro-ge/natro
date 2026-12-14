@@ -33,6 +33,8 @@
     <uses-permission
         android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
         tools:ignore="ScopedStorage" />
+    <!-- GymLog's connector, for his workouts (Gym.kt): a signature permission, so only with both built on one PC. -->
+    <uses-permission android:name="app.gymlog.permission.CONNECT" />
 
     <!-- Calls and texts are extras: the app doesn't need a SIM to run. -->
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
@@ -45,6 +47,8 @@
         </intent>
         <!-- Google Maps, for the routes Natro opens in it. -->
         <package android:name="com.google.android.apps.maps" />
+        <!-- GymLog, his workout app (Gym.kt). -->
+        <package android:name="app.gymlog" />
         <!-- Text-to-speech engines, for spoken replies. -->
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
@@ -77,7 +81,7 @@
             android:launchMode="singleInstance"
             android:taskAffinity="" />
 
-        <!-- "Send to PC" in the share sheet: files from any app go to the PC. -->
+        <!-- "Send to PC" in the share sheet: files from any app go to the PC, and text to its clipboard. -->
         <activity
             android:name=".ShareActivity"
             android:exported="true"
@@ -96,6 +100,15 @@
                 <data android:mimeType="*/*" />
             </intent-filter>
         </activity>
+
+        <!-- Seen for a moment by the "Clipboard to PC" tile, as Android lets only the app in front read the clipboard. -->
+        <activity
+            android:name=".ClipboardActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/Natro.Share" />
 
         <!-- "Convert with Natro" in the share sheet: files from any app, to another format. -->
         <activity
@@ -143,6 +156,18 @@
                 android:value="true" />
         </service>
 
+        <!-- The phone's clipboard to the PC's, from the quick settings. -->
+        <service
+            android:name=".ClipboardTile"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_clipboard"
+            android:label="Clipboard to PC"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
         <!-- Where Natro works for what's asked on the phone (here or the PC), from the quick settings. -->
         <service
             android:name=".WorksOnTile"
@@ -181,6 +206,16 @@
         <receiver
             android:name=".AppUpdateAgain"
             android:exported="false" />
+
+        <!-- GymLog's workout log changed: the brain refreshes its copy (Gym.kt). Only GymLog can send it. -->
+        <receiver
+            android:name=".GymChanged"
+            android:exported="true"
+            android:permission="app.gymlog.permission.CONNECT">
+            <intent-filter>
+                <action android:name="app.gymlog.CHANGED" />
+            </intent-filter>
+        </receiver>
 
         <!-- Connects again after a restart or an update, if Natro is on. -->
         <receiver

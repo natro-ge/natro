@@ -63,6 +63,14 @@ Check it works: `cd server && ../.venv/bin/python -m natro_agent.chat --once "hi
 
 Check from the PC: `curl http://<tailscale ip>:8700/health` answers `ok`.
 
+Watched (`natro_agent/upkeep.py`): the unit restarts her whatever way she stops,
+and its watchdog restarts her if she goes 3 minutes without saying she's alive (a
+hung loop). She tells him when the disk is 80% full (once a day at most). For
+something outside the VPS to notice it or her going down, make a free check at
+healthchecks.io (period 5 minutes, grace 10) and put its ping URL in `.env` as
+`NATRO_HEARTBEAT_URL`: she pings it every 5 minutes, and it emails him when the
+pings stop.
+
 ## 6. Firewall
 
 The agent listens only on the Tailscale address, so it isn't reachable from

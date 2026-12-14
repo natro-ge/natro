@@ -122,7 +122,7 @@ class ConvertActivity : ComponentActivity() {
             if (screen == null) return@Box
             Column(
                 Modifier.padding(32.dp).widthIn(max = 360.dp).fillMaxWidth()
-                    .background(palette.surface, RoundedCornerShape(24.dp))
+                    .background(palette.surface, RoundedCornerShape(12.dp))
                     .clickable(quiet, null) {}
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),

@@ -12,6 +12,8 @@ like:
   (each one on its harmless list). Working on the PC (said there, or on the
   phone with its switch set to the PC: works_on.py), or naming it ("... on my
   PC"): otherwise "dark mode on" may mean the phone.
+- his clipboard onto the other device's ("send my clipboard to the phone", "copy what I copied to the PC"), for
+  copy_clipboard (clipboard.py).
 - where Natro works ("work on the phone", "switch to the PC", "work here
   again", "make the PC work on the phone"), for work_on. "Use the phone" counts
   only outside a conversation, where it can't answer "on which device?".
@@ -36,6 +38,8 @@ COMMANDS = [
      "spotify_control", {"action": "volume", "value": "up"}, False),
     (r"(turn )?(the )?volume down|turn (it|the music|the volume) down( a bit)?|(a bit )?(quieter|softer)|"
      r"lower the volume", "spotify_control", {"action": "volume", "value": "down"}, False),
+    (r"what('s| is| have i got| do i have) (open|going on|on my plate)|what do i have (open|going on)|"
+     r"what's still open|what's left (to do|open)", "whats_open", {}, False),
     (r"next|skip", "spotify_control", {"action": "next"}, True),
     (r"previous|back|go back", "spotify_control", {"action": "previous"}, True),
 ]
@@ -78,6 +82,10 @@ WORK_ON = r"(start )?work(ing)? (on|with|from)|switch( back| over)? to|do (thing
 THIS = r"(start )?work(ing)? (here|on this (device|pc|computer|laptop|phone))|switch( back)? to this (device|pc|" \
        r"computer|laptop|phone)"
 
+# His clipboard, onto the device named (from the other one).
+CLIPBOARD = r"(send|copy|move|put|paste|share)( over)? (my |the |this |that )?(clipboard|copied text)|"             r"(send|copy|move|put|paste)( over)? (what i (just )?copied|what's on my clipboard)|clipboard"
+ONTO = r"( over)? (to|on|onto|into)( the)? clipboard( of)?|( over)? (to|on|onto|into)"
+
 LEADING = re.compile(r"^((ok|okay|hey) )?natro |^(ok|okay) |^(please|can you|could you|would you) ")
 TRAILING = re.compile(r" (please|now|natro|for me)$")
 
@@ -100,7 +108,16 @@ def command(text, in_conversation, on_pc=False, here=""):
     for pattern, line in PC_COMMANDS:
         if re.fullmatch(f"(?:{pattern}){ON_THE_PC}", said) and (on_pc or NAMES_THE_PC.search(said)):
             return "pc_run_command", {"command": line}
-    return work_on(said, in_conversation, here)
+    return clipboard(said) or work_on(said, in_conversation, here)
+
+
+def clipboard(said):
+    """copy_clipboard's arguments for "send my clipboard to the phone" and the like, or None."""
+    for device, named in DEVICE_WORDS.items():
+        if re.fullmatch(f"({CLIPBOARD})({ONTO}) {named}('s clipboard)?", said):
+            source = next(other for other in DEVICE_WORDS if other != device)
+            return "copy_clipboard", {"from_device": source, "to_device": device}
+    return None
 
 
 def work_on(said, in_conversation, here):

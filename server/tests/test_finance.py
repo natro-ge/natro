@@ -349,3 +349,67 @@ def test_buying_a_computer_is_about_money_not_the_computer():
                                    "weather in Tbilisi", "balancing a chair"])
 def test_other_words_dont(words):
     assert not personal_or_risky(words)
+
+
+# ---------- The few writes ----------
+
+def writer(answers, said_yes=True):
+    """Finance with writes on, its posts and the questions it asked."""
+    posts, questions = [], []
+
+    def post(url, token, body):
+        posts.append((url.rsplit("/", 1)[1], token, body))
+        return json.dumps(answers.pop(0))
+
+    api = FinanceAPI(url="http://finance", token="read", write_token="write", post=post)
+    tools = {tool.name: tool for tool in Finance(api).tools()}
+
+    async def ask(question, details):
+        questions.append(question)
+        return said_yes
+
+    return tools, posts, questions, ask
+
+
+def call(tool, args, ask, locked=False):
+    from types import SimpleNamespace
+
+    from natro_agent.tool_calls import ASK, ASKER
+
+    async def go():
+        ASK.set(ask)
+        ASKER.set(SimpleNamespace(locked=locked))
+        return await tool.run(args)
+    return run(go())
+
+
+def test_cash_asks_in_the_servers_words_then_writes_and_undoes():
+    tools, posts, questions, ask = writer([
+        {"transaction": {"id": 9}, "undo": 7, "undo_until": "x", "said": "Added 20.00 ₾ cash, taxi (Taxi)."},
+        {"transaction": None, "said": "The cash expense is gone."}])
+    assert {"finance_add_cash", "finance_categorize", "finance_note", "finance_undo"} <= set(tools)
+    assert all(tools[name].confirm and tools[name].own_question and tools[name].private
+               for name in ("finance_add_cash", "finance_categorize", "finance_note"))
+    said = call(tools["finance_add_cash"], {"amount": "20", "what": "taxi"}, ask)
+    assert questions == ["Add 20 GEL cash for taxi to your Finance app?"]
+    assert said.startswith("Added 20.00 ₾ cash, taxi (Taxi).")
+    assert posts[0] == ("cash", "write", {"amount": "20", "currency": "GEL", "what": "taxi", "category": ""})
+    assert call(tools["finance_undo"], {}, ask) == "The cash expense is gone."
+    assert posts[1] == ("undo", "write", {"undo": 7})
+    with pytest.raises(ToolError):
+        call(tools["finance_undo"], {}, ask)  # nothing left to undo
+
+
+def test_a_no_or_a_locked_phone_writes_nothing():
+    tools, posts, questions, ask = writer([], said_yes=False)
+    assert call(tools["finance_note"], {"transaction_id": 5, "note": "Nino's birthday"}, ask).startswith("I didn't")
+    assert questions == ["Note \"Nino's birthday\" on payment 5?"] and posts == []
+    with pytest.raises(ToolError, match="locked"):
+        call(tools["finance_add_cash"], {"amount": "20", "what": "taxi"}, ask, locked=True)
+    assert len(questions) == 1
+
+
+def test_no_write_token_no_write_tools():
+    api = FinanceAPI(url="http://finance", token="read")
+    api.write_token = None
+    assert not any(tool.name.startswith("finance_add") for tool in Finance(api).tools())

@@ -7,7 +7,8 @@ calendar at once, each an event marked as a block with the task it's for, if any
 calendar, or into another of them, stops all of them, so asking twice adds nothing twice.
 
 week_review looks back: the tasks he finished, the ones that slipped (past their day, or a block for them went by and
-they're still open), the rest of his open tasks, how the blocks went and what was on his calendar. What's left she
+they're still open), the rest of his open tasks, how the blocks went, what was on his calendar, and the gym (GymLog
+on his phone, fitness.Fitness.week; a line saying so when the phone is offline). What's left she
 offers to move, with tasks_update or week_plan_add, again on his yes. A routine can run it ("every Sunday at 8, review
 my week"): he isn't waiting then, so she only suggests, and his yes comes with the next request.
 
@@ -107,10 +108,11 @@ def went_by(event, now):
 
 
 class Planning:
-    """google: a google_tools.Google."""
+    """google: a google_tools.Google. fitness: a fitness.Fitness, for the gym part of the review (None: none)."""
 
-    def __init__(self, google):
+    def __init__(self, google, fitness=None):
         self.google = google
+        self.fitness = fitness
         self.now = lambda: datetime.now(timezone())
 
     def tools(self):
@@ -138,7 +140,8 @@ class Planning:
                  self.add, "natro", changes=True, final=True),
             Tool("week_review",
                  "How his week went, all at once: the tasks he finished, what slipped, the rest of his open tasks, how "
-                 "the blocks he planned went and what was on his calendar. For \"review my week\", \"summarize my "
+                 "the blocks he planned went, what was on his calendar, and his training (sessions, muscles under "
+                 "target, lifts going up or stalled, PRs). For \"review my week\", \"summarize my "
                  "week\", \"how did my week go?\", \"what slipped?\". By default the last 7 days, today included.",
                  {"type": "object", "properties": {
                      "start": {"type": "string", "description": f"The first day, if he names one: {when}."},
@@ -249,6 +252,8 @@ class Planning:
                                                   for event, task in blocks]]
         others = [describe_event(event) for event in events if block_of(event) is None]
         lines += ["Calendar:", *(others or ["Nothing on."])]
+        if self.fitness:
+            lines.append(await self.fitness.week(first, min(last, now.date())))
         return "\n".join(lines)
 
 

@@ -8,8 +8,9 @@ background.py runs it: it shows in the shared chat as it works (its steps, any q
 that needs his yes asks on the device he used last, and when it's done the result goes to his devices
 (job_done: shown on every device that said "jobs" in its hello, its first paragraph spoken on one), and the
 next request is answered by Claude, who is told it. jobs_list ("what are you working on?") and jobs_cancel ("cancel that")
-work on them. A routine's run (routines.py) is a job too, titled with the routine's name. Kept in memory only: a
-restart of the server ends the jobs running then.
+work on them. A routine's run (routines.py) is a job too, titled with the routine's name. Kept in jobs.json, saved
+as each starts and ends: a restart ends the ones running then, and when the server is back they're marked
+"interrupted" (jobs_list says so) and he's told, so he can ask for one again.
 
 Natro to device:
   {"type": "job_done", "id": "jb3", "task": "Find three flats...", "text": "I found three...",
@@ -19,6 +20,7 @@ Natro to device:
                                         title: a routine's name ("Morning briefing"), or "" for a job he asked for
 """
 import itertools
+import json
 import time
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -46,7 +48,7 @@ class Job:
     task: str
     asked_on: str  # the device he asked on ("pc", "phone"), or ""
     started: float = field(default_factory=time.time)
-    state: str = "running"  # running, done, failed, cancelled
+    state: str = "running"  # running, done, failed, cancelled, interrupted (the server restarted)
     step: str = ""  # what it's doing now
     result: str = ""
     finished: float = 0.0
@@ -77,13 +79,20 @@ def routine_of(job):
 
 class Jobs:
     """background.Background sets run(job) -> the asyncio task running it, and the server asking() -> the device
-    the request being handled came from."""
+    the request being handled came from. path: jobs.json (None: kept in memory only). interrupted: the jobs that
+    were running when the server stopped, for the server to tell him of."""
 
-    def __init__(self):
+    KEPT = ("id", "task", "asked_on", "started", "state", "result", "finished", "title", "routine", "quiet")
+
+    def __init__(self, path=None):
+        self.path = path
         self.items = []  # oldest first
         self.run = lambda job: None
         self.asking = lambda: None
-        self._ids = itertools.count(1)
+        self.interrupted = []
+        self._load()
+        last = max((int(job.id[2:]) for job in self.items if job.id[2:].isdigit()), default=0)
+        self._ids = itertools.count(last + 1)
 
     def running(self):
         return [job for job in self.items if job.state == "running"]
@@ -164,12 +173,45 @@ class Jobs:
         job = Job(f"jb{next(self._ids)}", task, asked_on, title=title, routine=routine, quiet=quiet)
         self.items.append(job)
         self._forget_old()
+        self._save()
         job.task_handle = self.run(job)
         return job
 
     def ended(self, job, state, result):
         if job.state == "running":
             job.state, job.result, job.finished, job.step = state, result, time.time(), ""
+            self._save()
+
+    # On disk
+
+    def _load(self):
+        if self.path is None:
+            return
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        now = time.time()
+        for item in data.get("jobs", []):
+            if not isinstance(item, dict) or not item.get("id") or not item.get("task"):
+                continue
+            job = Job(**{key: item[key] for key in self.KEPT if key in item})
+            if job.state == "running":
+                job.state, job.finished = "interrupted", now
+                job.result = "Natro was restarted while working on it."
+                self.interrupted.append(job)
+            self.items.append(job)
+        self._forget_old()
+        if self.interrupted:
+            self._save()
+
+    def _save(self):
+        if self.path is None:
+            return
+        data = {"jobs": [{key: getattr(job, key) for key in self.KEPT} for job in self.items]}
+        partial = self.path.with_suffix(".part")
+        partial.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+        partial.replace(self.path)
 
     def _forget_old(self):
         oldest = time.time() - FINISHED_HOURS * 3600

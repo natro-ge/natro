@@ -77,6 +77,29 @@ def test_risky_tool_runs_after_yes():
     assert pc.calls == [("force_close_app", {"app": "Spotify"})]
 
 
+def test_yes_to_all_says_yes_to_the_rest_of_the_request_only():
+    client = FakeClient(
+        message(tool_use("t1", "pc_force_close_app", app="Spotify"), stop="tool_use"),
+        message(tool_use("t2", "pc_force_close_app", app="Chrome"), stop="tool_use"),
+        message(text("Both closed.")),
+        message(tool_use("t3", "pc_force_close_app", app="Edge"), stop="tool_use"),
+        message(text("Closed.")),
+    )
+    agent, pc = make_agent(client)
+
+    class AllOwner(Owner):
+        async def confirm(self, question, details):
+            self.said_all = True  # he pressed Yes to all
+            return await super().confirm(question, details)
+
+    owner = AllOwner()
+    run(agent.respond("close Spotify and Chrome", owner))
+    assert len(owner.questions) == 1  # Chrome went without asking
+    assert pc.calls == [("force_close_app", {"app": "Spotify"}), ("force_close_app", {"app": "Chrome"})]
+    run(agent.respond("close Edge", owner))
+    assert len(owner.questions) == 2  # the next request asks again
+
+
 def test_each_tool_that_runs_is_shown_as_a_step():
     client = FakeClient(
         message(tool_use("t1", "pc_open_app", app="Spotify"), tool_use("t2", "pc_force_close_app", app="Chrome"),

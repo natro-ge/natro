@@ -665,11 +665,11 @@ object Bubble {
     private const val CARD_GAP_DP = 14f
     /** The card's window is this much bigger on every side than the card, for its shadow (BubbleCard). */
     internal const val CARD_SHADOW_DP = 12f
-    private const val EXIT_MILLIS = 240L
+    private const val EXIT_MILLIS = 200L
     private const val STEP_ASIDE_MILLIS = 700L
     private const val PASS_THROUGH_ALPHA = 0.8f
-    private val SETTLE: AnimationSpec<Offset> = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow)
-    private val MAGNET: AnimationSpec<Offset> = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessHigh)
+    private val SETTLE: AnimationSpec<Offset> = spring(dampingRatio = 0.72f, stiffness = 800f)
+    private val MAGNET: AnimationSpec<Offset> = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMedium)
 }
 
 /** What a window that isn't an activity's needs for Compose: a lifecycle and a saved-state registry. */

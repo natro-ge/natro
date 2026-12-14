@@ -1,11 +1,10 @@
 """The weather (Open-Meteo) and the briefing: his day gathered in one tool call."""
-import json
-from datetime import datetime, timedelta
+from datetime import datetime
 
 import pytest
 
 from conftest import run
-from natro_agent.briefing import AGAIN_MINUTES, Briefing
+from natro_agent.briefing import Briefing
 from natro_agent.config import timezone
 from natro_agent.google_tools import CALENDAR, GMAIL, TASKS
 from natro_agent.reminders import Reminders
@@ -131,13 +130,9 @@ def make_briefing(tmp_path, answers=None, reminders=None, now=NOW):
     answers = {("GET", f"{CALENDAR}/events"): (200, {"items": [EVENT]}),
                ("GET", f"{TASKS}/lists/@default/tasks"): (200, TASK_LIST), **MAIL, **(answers or {})}
     g, fake = google(answers)
-    briefing = Briefing(tmp_path / "briefing.json", g, Weather(home="Tbilisi", get=FakeOpenMeteo()), reminders)
+    briefing = Briefing(g, Weather(home="Tbilisi", get=FakeOpenMeteo()), reminders)
     briefing.now = lambda: now
     return briefing, fake
-
-
-def gmail_query(fake):
-    return next(params["q"] for method, url, params, _ in fake.requests if url == f"{GMAIL}/messages")
 
 
 def test_everything_at_once(tmp_path):
@@ -148,7 +143,6 @@ def test_everything_at_once(tmp_path):
     assert "Calendar, the rest of today:\nSun 18 Oct, 11:00-12:00: Dentist [id e1]" in text
     assert ("Tasks:\nOverdue:\n- Pay rent (was due Thu 15 Oct)\nDue today:\n- Buy milk\nDue tomorrow:\n"
             "- Call the bank\nOther open tasks (no date, or due later): 2.") in text
-    assert "Email, unread in Primary since Sat 17 Oct 09:00:\n- From Nino: Dinner (unread)" in text
     # Both are asked at once: in whichever order they finish.
     rest, tomorrow = sorted((params for method, url, params, _ in fake.requests if url == f"{CALENDAR}/events"),
                             key=lambda params: params["timeMin"])
@@ -156,44 +150,24 @@ def test_everything_at_once(tmp_path):
     assert tomorrow["timeMin"] == "2026-10-19T00:00:00+04:00" and tomorrow["timeMax"] == "2026-10-20T00:00:00+04:00"
 
 
-def test_email_since_the_last_briefing(tmp_path):
+def test_no_email(tmp_path):
+    # He reads his email himself (2026-12-10): the briefing doesn't look at Gmail at all.
     briefing, fake = make_briefing(tmp_path)
-    run(briefing.run({}))
-    first = NOW - timedelta(days=1)  # the first time: the last day
-    assert gmail_query(fake) == f"in:inbox category:primary is:unread after:{int(first.timestamp())}"
-    assert json.loads((tmp_path / "briefing.json").read_text())["at"] == NOW.isoformat()
-
-    # Asked again soon (he didn't hear it): the same emails, not only what came in between.
-    soon = NOW + timedelta(minutes=AGAIN_MINUTES - 5)
-    briefing, fake = make_briefing(tmp_path, now=soon)
-    run(briefing.run({}))
-    assert gmail_query(fake).endswith(f"after:{int(first.timestamp())}")
-
-    # The next day: from that last one on.
-    later = NOW + timedelta(days=1)
-    briefing, fake = make_briefing(tmp_path, now=later)
-    run(briefing.run({}))
-    assert gmail_query(fake).endswith(f"after:{int(soon.timestamp())}")
-
-    # Weeks later: a week back at most.
-    much_later = NOW + timedelta(days=30)
-    briefing, fake = make_briefing(tmp_path, now=much_later)
-    run(briefing.run({}))
-    assert gmail_query(fake).endswith(f"after:{int((much_later - timedelta(days=7)).timestamp())}")
+    text = run(briefing.run({}))
+    assert "Email" not in text and "Nino" not in text
+    assert not any(url.startswith(GMAIL) for method, url, params, _ in fake.requests)
 
 
 def test_a_part_that_fails_says_so_and_the_rest_come(tmp_path):
-    briefing, _ = make_briefing(tmp_path, {("GET", f"{GMAIL}/messages"): (500, {"error": {"message": "Backend"}})})
+    briefing, _ = make_briefing(tmp_path, {("GET", f"{TASKS}/lists/@default/tasks"): (500, {"error": {"message": "Backend"}})})
     text = run(briefing.run({}))
-    assert "Email: couldn't get it (Google said: Backend (HTTP 500))." in text
-    assert "Dentist" in text and "Buy milk" in text
-    assert not (tmp_path / "briefing.json").exists()  # the emails weren't seen: the next one starts as before
+    assert "Tasks: couldn't get it (Google said: Backend (HTTP 500))." in text
+    assert "Dentist" in text and "Tbilisi" in text
 
 
 def test_empty_parts(tmp_path):
     briefing, _ = make_briefing(tmp_path, {("GET", f"{CALENDAR}/events"): (200, {"items": []}),
-                                           ("GET", f"{TASKS}/lists/@default/tasks"): (200, {"items": []}),
-                                           ("GET", f"{GMAIL}/messages"): (200, {})},
+                                           ("GET", f"{TASKS}/lists/@default/tasks"): (200, {"items": []})},
                                 reminders=Reminders(tmp_path / "reminders.json", {}))
     text = run(briefing.run({}))
     assert "Calendar, the rest of today:\nNothing more today.\nCalendar, tomorrow:\nNothing." in text
@@ -203,11 +177,10 @@ def test_empty_parts(tmp_path):
 
 
 def test_without_google(tmp_path):
-    briefing = Briefing(tmp_path / "briefing.json", None, Weather(home="Tbilisi", get=FakeOpenMeteo()))
+    briefing = Briefing(None, Weather(home="Tbilisi", get=FakeOpenMeteo()))
     briefing.now = lambda: NOW
     text = run(briefing.run({}))
-    assert "Calendar, tasks and email: Google isn't signed in." in text and "Tbilisi" in text
-    assert not (tmp_path / "briefing.json").exists()
+    assert "Calendar and tasks: Google isn't signed in." in text and "Tbilisi" in text
 
 
 def test_reminders_still_to_come_today(tmp_path):

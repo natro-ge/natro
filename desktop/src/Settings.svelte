@@ -9,7 +9,7 @@
   import SettingsKeybinds, { type Keybind } from './SettingsKeybinds.svelte'
   import SettingsKeys from './SettingsKeys.svelte'
 
-  type Switches = { speak: boolean; replies: boolean; keep_listening: boolean; verbose: boolean; startup: boolean }
+  type Switches = { speak: boolean; replies: boolean; keep_listening: boolean; verbose: boolean; startup: boolean; dark: boolean }
   type SettingsEvent = { action: 'switches'; switches: Switches } | { action: 'online'; online: boolean }
 
   // Around the header and the content: the card's margins and border, and the space under the content.
@@ -25,7 +25,7 @@
 
   const CLOSE = '<path class="line" d="m5.5 5.5 9 9m0-9-9 9"/>'
 
-  let switches = $state<Switches>({ speak: true, replies: true, keep_listening: true, verbose: false, startup: false })
+  let switches = $state<Switches>({ speak: true, replies: true, keep_listening: true, verbose: false, startup: false, dark: false })
   let header: HTMLElement | undefined = $state()
   let content: HTMLElement | undefined = $state()
   let online = $state(false)
@@ -121,6 +121,11 @@
         {#each SWITCHES as item (item.name)}
           {@render toggle(item.name, item.label, item.note)}
         {/each}
+      </section>
+
+      <section>
+        <h2>Look</h2>
+        {@render toggle('dark', 'Dark', 'Natro in dark colours: the chat, the reply box and Settings')}
       </section>
 
       <section>

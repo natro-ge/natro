@@ -11,7 +11,8 @@
 //! off show in the reply box, and are spoken when the brain picks the PC to say them;
 //! so does what a background job found when it's done, and what a watcher saw. So do
 //! messages that come to the phone, to answer from here (chat.rs). The hello says where Natro
-//! works for what's asked here (works_on.rs), and the brain says when that changes.
+//! works for what's asked here (works_on.rs), and the brain says when that changes. Text goes between
+//! the clipboards too (clipboard.rs).
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -133,6 +134,19 @@ impl Brain {
         self.send_recording(pcm, None, &[], true)
     }
 
+    /// What he said into the chat's microphone, for its words only ("dictated"), not a request.
+    pub fn send_dictation(&self, pcm: &[i16]) -> Option<String> {
+        if !self.online() {
+            return None;
+        }
+        let id = self.new_id('d');
+        self.verbose.sent(&id, Some(pcm), None, None);
+        let bytes: Vec<u8> = pcm.iter().flat_map(|s| s.to_le_bytes()).collect();
+        let message = json!({"type": "audio", "id": id, "dictate": true});
+        let _ = self.outgoing.send(vec![json_message(message), Message::Binary(bytes.into())]);
+        Some(id)
+    }
+
     fn send_recording(
         &self,
         pcm: &[i16],
@@ -175,14 +189,23 @@ impl Brain {
 
     /// A yes or no to the brain's question, by key.
     pub fn send_answer(&self, question: &str, yes: bool) {
+        self.send_answer_all(question, yes, false);
+    }
+
+    /// A yes or no; all: his Yes to all, the rest of that request's questions answered yes without asking.
+    pub fn send_answer_all(&self, question: &str, yes: bool, all: bool) {
         let _ = self.outgoing.send(vec![json_message(
-            json!({"type": "answer", "id": question, "yes": yes}),
+            json!({"type": "answer", "id": question, "yes": yes, "all": yes && all}),
         )]);
     }
 
     /// A yes or no to a question about the phone's request, given here. False when offline.
     pub fn send_answer_for(&self, question: &str, yes: bool, device: &str) -> bool {
-        self.send_json(json!({"type": "answer", "id": question, "yes": yes, "device": device}))
+        self.send_answer_for_all(question, yes, false, device)
+    }
+
+    pub fn send_answer_for_all(&self, question: &str, yes: bool, all: bool, device: &str) -> bool {
+        self.send_json(json!({"type": "answer", "id": question, "yes": yes, "all": yes && all, "device": device}))
     }
 
     /// A picture he sent into the shared chat. False when offline.
@@ -261,7 +284,7 @@ async fn connect(
     let tools = pc_tools.specs();
     let hello = json!({"type": "hello", "device": "pc", "label": "PC", "token": token, "tools": tools,
                        "files": true, "chat": true, "queue": true, "reminders": true, "jobs": true,
-                       "alerts": true, "questions": true, "phone_messages": true, "say": true,
+                       "alerts": true, "questions": true, "phone_messages": true, "say": true, "clipboard": true,
                        "works_on": app.state::<Settings>().works_on().name()});
     if let Err(e) = ws.send(json_message(hello)).await {
         return Ended::Lost(e.to_string());
@@ -384,6 +407,7 @@ fn handle(
     let chat = app.state::<Chat>();
     let verbose = app.state::<Arc<Verbose>>();
     match message["type"].as_str().unwrap_or_default() {
+        "dictated" => app.state::<Chat>().dictated(app, &id, &text("text")),
         "heard" => {
             log::info!("heard: {} / {}", text("georgian"), text("english"));
             verbose.event(
@@ -521,6 +545,8 @@ fn handle(
         "chat_entry" => chat.entry(app, &message["entry"]),
         "chat_all" => chat.all(app, message["entries"].as_array().map(Vec::as_slice).unwrap_or_default()),
         "chat_cleared" => chat.cleared(app),
+        "open" => chat.open_items(app, &message),
+        "panel" => chat.panel(app, &message),
         // The PC's question, answered on the phone.
         "answered" => {
             let yes = message["yes"].as_bool().unwrap_or(false);
@@ -619,6 +645,8 @@ fn handle(
         "keys" => app.state::<Keys>().answered(&message),
         "works_on" => works_on::from_brain(app, &message),
         "online" => works_on::online(app, &message),
+        // Text between the clipboards (clipboard.rs).
+        kind if kind.starts_with("clipboard") => crate::clipboard::handle(app, &message),
         kind if kind.starts_with("file_") => app.state::<Arc<Files>>().handle(app, &message),
         _ => {}
     }

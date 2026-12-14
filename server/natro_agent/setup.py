@@ -3,6 +3,8 @@ from natro_agent.agent import Agent
 from natro_agent.briefing import Briefing
 from natro_agent.config import MCP_CONFIG, ROOT
 from natro_agent.finance import Finance
+from natro_agent.trello import Trello
+from natro_agent.fitness import Fitness
 from natro_agent.google_tools import TOKEN_FILE, Google, GoogleAPI
 from natro_agent.history import History
 from natro_agent.memory import Memory
@@ -32,10 +34,12 @@ async def build_agent(servers, model=None, reminders=None, google=None, travel=N
     search = WebSearch().tools()
     tools = (memory.tools() + Notes(ROOT / "notes").tools() + search + WebPage().tools()
              + weather.tools() + History().tools() + (travel or Travel(places=places)).tools())
+    # His training, in GymLog on his phone (fitness.py); the weekly review has a gym part.
+    fitness = Fitness(memory)
     google = google or google_account()
     if google:
-        tools += google.tools() + Planning(google).tools()
-    tools += Briefing(ROOT / "briefing.json", google, weather, reminders,
+        tools += google.tools() + Planning(google, fitness).tools()
+    tools += Briefing(google, weather, reminders,
                       watchers.first_leaving if watchers else None).tools()
     # Spotify once the owner has signed in (natro_agent.spotify_signin).
     spotify = Spotify(SpotifyAPI.from_token()) if SPOTIFY_TOKEN_FILE.exists() else None
@@ -45,6 +49,9 @@ async def build_agent(servers, model=None, reminders=None, google=None, travel=N
     finance = Finance.from_env(memory, search)
     if finance:
         tools += finance.tools()
+    tools += fitness.tools()
+    if trello := Trello.from_env():
+        tools += trello.tools()
     tools += await servers.start(MCP_CONFIG)
     # A model given here answers everything (for trying one out); otherwise Haiku, with Sonnet for personal or
     # risky requests.
@@ -54,4 +61,7 @@ async def build_agent(servers, model=None, reminders=None, google=None, travel=N
         spotify.online = agent.devices
     if finance:
         finance.client = agent.client
+    fitness.devices = agent.devices
+    fitness.client = agent.client
+    agent.fitness = fitness  # for the Gym panel (panels.py)
     return agent

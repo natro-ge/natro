@@ -234,3 +234,15 @@ def test_the_maps_key_is_tried_with_a_short_walk(monkeypatch):
     monkeypatch.setattr(travel, "post", refused)
     with pytest.raises(Refused, match="Google Maps doesn't accept"):
         keys_module.check_maps("AIza-other")
+
+
+def test_trello_settings():
+    from natro_agent.keys import Refused, check_trello_board, check_trello_key, check_trello_token
+    assert check_trello_board("https://trello.com/b/9JBjaf3O/natro-planning") == "9JBjaf3O"
+    assert check_trello_board("9JBjaf3O") == "9JBjaf3O"
+    assert check_trello_key("0123456789abcdef0123456789abcdef")
+    assert check_trello_token("ATTA" + "a1" * 32)
+    for check, value in ((check_trello_board, "my board"), (check_trello_key, "nope"), (check_trello_token, "x"),
+                         (check_trello_token, "ab" * 32)):  # the Power-Up's secret
+        with pytest.raises(Refused):
+            check(value)

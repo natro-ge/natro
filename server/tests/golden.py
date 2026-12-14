@@ -17,9 +17,11 @@ from natro_agent.cards import Cards
 from natro_agent.convert import Converter
 from natro_agent.dryrun import DryRunDevice
 from natro_agent.finance import Finance, FinanceAPI
+from natro_agent.fitness import Fitness
 from natro_agent.files import Transfers
 from natro_agent.history import History
 from natro_agent.jobs import Jobs
+from natro_agent.open_items import OpenItems
 from natro_agent.google_tools import SCOPES, Google
 from natro_agent.memory import Memory
 from natro_agent.pdf import PdfTools
@@ -56,14 +58,14 @@ def own_tools(folder):
             + Travel(key="maps-key", home="Home", post=MagicMock()).tools()
             + transfers.tools() + converter.tools() + PdfTools(converter).tools() + PendingRequests(folder / "pending.json", {}).tools()
             + Reminders(folder / "reminders.json", {}).tools() + Weather(home="Tbilisi", get=MagicMock()).tools()
-            + Briefing(folder / "briefing.json").tools() + Jobs().tools()
+            + Briefing().tools() + Jobs().tools() + OpenItems().tools()
             + Routines(folder / "routines.json").tools()
             + Watchers(folder / "watchers.json", {}, google=MagicMock()).tools() + Aloud({}).tools()
             + WorksOn({}).tools() + People(folder / "people.md").tools() + Sending(People(folder / "people.md"), {}).tools()
             + Places(folder / "places.json", {}, key="maps-key", get=MagicMock()).tools()
             + PlaceActions(folder / "place_actions.json", Places(folder / "places.json", {})).tools()
             + Cards(folder / "cards", {}).tools()
-            + Finance(FinanceAPI(token="test", get=MagicMock())).tools()
+            + Finance(FinanceAPI(token="test", get=MagicMock())).tools() + Fitness().tools()
             + Google(google_api).tools() + Planning(Google(google_api)).tools() + Spotify(MagicMock()).tools())
 
 

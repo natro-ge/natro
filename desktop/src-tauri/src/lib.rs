@@ -5,6 +5,7 @@ mod audio;
 mod automation;
 mod brain;
 mod chat;
+mod clipboard;
 mod config;
 mod difflib;
 mod dock;
@@ -97,6 +98,8 @@ pub fn run() {
             chat::chat_mic,
             chat::chat_answer,
             chat::chat_clear,
+            chat::chat_open_items,
+            chat::chat_panel,
             chat::chat_attach,
             chat::chat_for_natro,
             chat::chat_detach,
@@ -106,6 +109,7 @@ pub fn run() {
             chat::chat_close,
             settings::settings_state,
             settings::settings_switch,
+            settings::settings_dark,
             settings::settings_size,
             settings::settings_open,
             settings::settings_close,
@@ -153,6 +157,8 @@ pub fn run() {
             let switches = settings.switches();
             // Before the pages: the chat and the dock ask where Natro works (works_on.rs) once they've loaded.
             app.manage(settings);
+            // A page that asked before this was told light.
+            settings::show_theme(app.handle(), switches.dark);
             // Again while it's on: the program may have moved since.
             if switches.startup
                 && let Err(e) = startup::set(true)

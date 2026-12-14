@@ -35,6 +35,12 @@ pending.json
 reminders.json
 briefing.json
 routines.json
+# Background jobs, kept across a restart (jobs.py).
+jobs.json
+finance_events.json
+memory_checkup.txt
+# The public key nightly backups are encrypted to (server/deploy/backup.sh).
+backup-recipient.txt
 # What he asked Natro to watch for, and what she told him (watchers.py).
 watchers.json
 # His places (server/natro_agent/places.py), what's done by itself at them (place_actions.py), and his cards (cards.py).

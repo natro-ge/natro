@@ -46,7 +46,7 @@
   let picker: HTMLInputElement | undefined = $state()
   let draft = $state('')
   let notice = $state('')
-  // The switch beside the +: where Natro works for what's asked here. The phone is green.
+  // The switch beside the +: where Natro works for what's asked here. The phone is black.
   let worksOn = $state<WorksOn>({ device: 'pc', online: true })
   let away = $derived(worksOn.device === 'phone')
   // How tall the quoted message and the files are: the files go above the message, and a notice above both.
@@ -152,6 +152,15 @@
   function newChat() {
     invoke('chat_clear')
     focusField()
+  }
+
+  /** What he dictated (chat.rs, Dictated): after what's in the box, for him to read, change and send. */
+  export async function dictated(text: string) {
+    notice = ''
+    draft = draft.trim() ? `${draft.trimEnd()} ${text}` : text
+    await tick()
+    focusField()
+    field?.setSelectionRange(draft.length, draft.length)
   }
 
   export function showNotice(text: string) {
@@ -343,6 +352,7 @@
   }
   :global(.open) .bar {
     width: 100%;
+    border-radius: 12px;
     transform: none;
     opacity: 1;
     /* Opening: rise with a little spring, then widen. */
@@ -358,10 +368,10 @@
     border-radius: inherit;
     border: 1px solid var(--border);
     background: var(--glass-dense);
-    box-shadow: inset 0 1px 0 0 var(--highlight);
+    backdrop-filter: var(--frost);
     pointer-events: none;
   }
-  /* The blob's green dot, gone once it widens. */
+  /* The blob's black dot, gone once it widens. */
   .blob-dot {
     position: absolute;
     left: 50%;
@@ -371,7 +381,6 @@
     margin-left: -5px;
     border-radius: 50%;
     background: var(--green);
-    box-shadow: 0 0 8px color-mix(in srgb, var(--green-glow) 60%, transparent);
     transition: opacity 160ms ease 160ms;
   }
   :global(.open) .blob-dot {
@@ -421,7 +430,7 @@
     color: var(--text-dim);
   }
 
-  /* Listening: the dock's live green dot instead of the text. */
+  /* Listening: the dock's live dot instead of the text. */
   .heard {
     flex: 1;
     display: flex;
@@ -503,16 +512,15 @@
   }
   .mic.on {
     background: var(--green);
-    color: #fff;
+    color: var(--on-ink);
     opacity: 1;
   }
   .send {
     background: var(--green);
-    color: #fff;
-    box-shadow: 0 2px 10px color-mix(in srgb, var(--green-glow) 40%, transparent);
+    color: var(--on-ink);
   }
   .send:hover:not(:disabled) {
-    filter: brightness(1.1);
+    background: var(--ink-hover);
   }
   .send:disabled {
     opacity: 0.32;
@@ -525,7 +533,7 @@
   }
 
   /* Where Natro works: two small round buttons in a groove. This PC, when on, is only lit; the phone
-     is green, and dimmed while it's offline (she works here then). */
+     is black, and dimmed while it's offline (she works here then). */
   .where {
     flex: none;
     display: flex;
@@ -564,13 +572,13 @@
   }
   .place.on {
     background: var(--glass-dense);
+    backdrop-filter: var(--frost);
     opacity: 1;
     cursor: default;
   }
   .place.on:last-child {
     background: var(--green);
-    color: #fff;
-    box-shadow: 0 2px 8px color-mix(in srgb, var(--green-glow) 35%, transparent);
+    color: var(--on-ink);
   }
   .place.offline {
     opacity: 0.5;
@@ -612,6 +620,7 @@
     border: 1px solid var(--border);
     border-radius: 14px;
     background: var(--glass-dense);
+    backdrop-filter: var(--frost);
     box-shadow: var(--shadow);
     font-size: 13px;
     font-weight: 500;

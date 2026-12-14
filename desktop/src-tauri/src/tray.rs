@@ -2,8 +2,9 @@
 //! missing), this month's spending, where she works for what's asked here (this PC
 //! or the phone: works_on.rs, also in its tooltip), "Speak replies", "Show replies
 //! as text", her last reply, "Verbose", open the dock or the chat, send files to
-//! the phone, sign in Natro's own Edge (for messages from the PC: browser.rs), Settings
-//! (settings.rs), Exit. The switches are the Settings window's too, and remembered there.
+//! the phone, send the clipboard's text to the phone (clipboard.rs), sign in
+//! Natro's own Edge (for messages from the PC: browser.rs), Settings (settings.rs),
+//! Exit. The switches are the Settings window's too, and remembered there.
 //! A click on the icon shows or hides her last reply (or opens the dock if there's none yet).
 
 use std::sync::Arc;
@@ -131,6 +132,7 @@ pub fn create(app: &App, problem: Option<String>) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", talk_line, true, None::<&str>)?;
     let chat = MenuItem::with_id(app, "chat", chat_line, true, None::<&str>)?;
     let send = MenuItem::with_id(app, "send", "Send files to the phone…", true, None::<&str>)?;
+    let clipboard = MenuItem::with_id(app, "clipboard", "Send clipboard to the phone", true, None::<&str>)?;
     let edge = MenuItem::with_id(app, "edge", "Sign in Natro's own Edge…", true, None::<&str>)?;
     let settings = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
     let exit = MenuItem::with_id(app, "exit", "Exit", true, None::<&str>)?;
@@ -152,6 +154,7 @@ pub fn create(app: &App, problem: Option<String>) -> tauri::Result<()> {
             &open,
             &chat,
             &send,
+            &clipboard,
             &separator,
             &edge,
             &settings,
@@ -199,6 +202,7 @@ pub fn create(app: &App, problem: Option<String>) -> tauri::Result<()> {
             }
             "verbose" => app.state::<Settings>().set(app, "verbose", verbose.is_checked().unwrap_or(false)),
             "settings" => settings::open(app),
+            "clipboard" => crate::clipboard::send_to_phone(app),
             "send" => {
                 let app = app.clone();
                 app.dialog()

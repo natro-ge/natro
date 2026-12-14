@@ -97,6 +97,8 @@ class Owner(Device):
 def log_dir(tmp_path, monkeypatch):
     """Keep test logs (and the costs summed from them) out of the real logs/."""
     monkeypatch.setattr(log, "LOG_DIR", tmp_path)
+    # Alerts aren't held at night unless a test says so (quiet.py): the tests run at any hour.
+    monkeypatch.setenv("NATRO_QUIET_HOURS", "off")
     return tmp_path
 
 

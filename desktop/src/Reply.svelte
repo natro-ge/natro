@@ -8,6 +8,7 @@
   // while he types in it) or in the chat.
   import { invoke } from '@tauri-apps/api/core'
   import { listen } from '@tauri-apps/api/event'
+  import { ask as askTheme } from './theme'
   import { onMount, tick } from 'svelte'
   import { format, isShort, readingMillis } from './format'
 
@@ -206,6 +207,7 @@
           open = false
           typing = false // reply.rs gave the keyboard back
         } else if (payload.action === 'show') {
+          askTheme() // its first answer can be lost while the box is hidden (theme.ts)
           show(payload)
         } else if (payload.action === 'gone') {
           gone()
@@ -264,7 +266,7 @@
             bind:this={field}
             value={answer}
             rows="1"
-            placeholder="Answer {message.from}…"
+            placeholder="Reply"
             aria-label="Your answer to {message.from}"
             disabled={sending}
             oninput={write}
@@ -323,9 +325,9 @@
     display: flex;
     flex-direction: column;
     min-height: 0;
-    border-radius: 20px;
+    border-radius: 8px;
     overflow: hidden;
-    box-shadow: var(--shadow);
+    /* No shadow: the window around the box is only a little bigger, so a shadow showed cut off. */
     transform: translateX(28px) scale(0.97);
     transform-origin: top right;
     opacity: 0;
@@ -348,7 +350,7 @@
     border-radius: inherit;
     border: 1px solid var(--border);
     background: var(--glass-thick);
-    box-shadow: inset 0 1px 0 0 var(--highlight);
+    backdrop-filter: var(--frost);
     pointer-events: none;
   }
 
@@ -417,8 +419,8 @@
     margin: 0 12px 12px;
     padding: 4px;
     border: 1px solid var(--border);
-    border-radius: 20px;
-    background: var(--decline);
+    border-radius: 8px;
+    background: var(--field-glass);
     transition: box-shadow 150ms ease;
   }
   .answer.typing {
@@ -440,7 +442,8 @@
     font-size: 13.5px;
     line-height: 20px;
     overflow-y: auto;
-    scrollbar-width: thin;
+    /* No scrollbar: in a box one line tall, Windows draws only its arrows. It still scrolls. */
+    scrollbar-width: none;
     user-select: text;
     cursor: text;
   }
@@ -475,9 +478,9 @@
     opacity: 1;
   }
   .answer .send {
-    background: #fff;
-    color: #1c1c1e;
-    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.12);
+    background: var(--paper);
+    color: var(--text);
+    box-shadow: 0 0 0 1px var(--border);
   }
   .answer .send:hover:not(:disabled) {
     filter: brightness(1.1);
@@ -527,7 +530,6 @@
     height: 8px;
     border-radius: 50%;
     background: var(--green);
-    box-shadow: 0 0 4px color-mix(in srgb, var(--green-glow) 70%, transparent);
   }
   .orb.writing::before {
     content: '';
@@ -555,8 +557,8 @@
       color 150ms ease;
   }
   .close:hover {
-    background: #ff453a;
-    color: #fff;
+    background: var(--green);
+    color: var(--on-ink);
   }
   .close svg {
     width: 10px;
@@ -635,12 +637,13 @@
     display: inline-block;
     margin: 4px 6px 0 0;
     padding: 0 16px;
-    line-height: 28px;
-    border-radius: 14px;
+    line-height: 29px;
+    border: 1px solid var(--line-strong);
+    border-radius: 8px;
     font-size: 13px;
     font-weight: 600;
     text-decoration: none;
-    background: var(--decline);
+    background: var(--paper);
     color: var(--text);
     transition:
       background 150ms ease,
@@ -653,14 +656,13 @@
   }
   .body :global(a[href^='natro:answer/'][href$='/yes']) {
     background: var(--green);
-    color: #fff;
+    color: var(--on-ink);
   }
   .body :global(a[href^='natro:answer/'][href$='/yes']:hover) {
-    filter: brightness(1.1);
+    background: var(--ink-hover);
   }
   .body :global(a[href^='natro:answer/'][href$='/no']:hover) {
-    background: #ff453a;
-    color: #fff;
+    background: var(--decline);
   }
   .body :global(.caret) {
     display: inline-block;

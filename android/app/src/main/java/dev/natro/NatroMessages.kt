@@ -139,7 +139,8 @@ internal fun Natro.handle(data: JSONObject) {
         // Something a watcher saw: a notification; spoken only if it's urgent and the brain picked the phone.
         "alert" -> {
             val text = data.optString("text")
-            app?.let { AlertNotices.show(it, id, text, data.optBoolean("urgent"), data.optJSONArray("answers")) }
+            app?.let { AlertNotices.show(it, id, text, data.optBoolean("urgent"), data.optJSONArray("answers"),
+                data.optBoolean("private")) }
             if (data.optBoolean("speak") && Prefs.speakReplies.value) speaker?.say(text)
         }
         "alert_answered" -> app?.let { AlertNotices.answered(it, id, data.optString("text")) }
@@ -157,7 +158,11 @@ internal fun Natro.handle(data: JSONObject) {
             // Its first paragraph is said: the answer. The rest is for reading.
             if (data.optBoolean("speak") && Prefs.speakReplies.value) speaker?.say(data.optString("say").ifBlank { text })
         }
-        else -> if (data.optString("type").startsWith("file_")) Transfers.handle(data)
+        else -> when {
+            data.optString("type").startsWith("file_") -> Transfers.handle(data)
+            // Text between the clipboards (server/natro_agent/clipboard.py).
+            data.optString("type").startsWith("clipboard") -> app?.let { PhoneClipboard.handle(it, data) }
+        }
     }
 }
 

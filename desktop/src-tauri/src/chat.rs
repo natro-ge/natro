@@ -68,7 +68,7 @@ mod files;
 mod replying;
 mod window;
 
-use entries::{Log, Step, is_yes, remember};
+use entries::{Log, Step, is_all, is_yes, remember};
 use files::{names_of, take_names};
 use window::{PAGE_LOADED, hide_ready};
 pub use entries::{Exchange, Queued, Replying};
@@ -107,6 +107,13 @@ pub enum ChatEvent {
     Replying { replying: Option<Replying> },
     /// The names of the files for Natro, waiting for his next request.
     Attached { names: Vec<String> },
+    /// What's open (server/natro_agent/open_items.py), for the panel beside the chat.
+    Open { summary: String, groups: Value },
+    /// A panel beside the chat (server/natro_agent/panels.py): Money or Gym. off: the brain hasn't one by that
+    /// name for the PC.
+    Panel { name: String, title: String, summary: String, groups: Value, link: String, off: bool, heat: Value },
+    /// What he said into the microphone, as words for the box: he reads, edits and sends them himself.
+    Dictated { text: String },
 }
 
 pub struct Chat {
@@ -129,6 +136,8 @@ pub struct Chat {
 struct State {
     open: bool,
     log: Log,
+    /// The recording being turned into words for the box, by its id.
+    dictating: Option<String>,
     /// The chat's pictures: id -> data URL, oldest first.
     pictures: Vec<(String, String)>,
     queued: Vec<Queued>,
@@ -198,7 +207,8 @@ impl Chat {
             return true;
         }
         let changed = if let Some(question) = state.log.waiting() {
-            self.answered(app, &question, is_yes(text), "typed");
+            let yes = is_yes(text) || is_all(text);
+            self.answered(app, &question, yes, yes && is_all(text), "typed");
             state.log.answer(&question, text)
         } else if let Some(id) = brain.send_text(text, &state.attached) {
             log::info!("typed in the chat as {id}");
@@ -237,26 +247,26 @@ impl Chat {
     }
 
     /// Her question's Yes or No.
-    fn answer(&self, app: &AppHandle, question: &str, yes: bool) {
+    fn answer(&self, app: &AppHandle, question: &str, yes: bool, all: bool) {
         let mut state = self.state.lock().unwrap();
         if state.log.waiting().as_deref() != Some(question) {
             return;
         }
-        self.answered(app, question, yes, "click");
-        let changed = state.log.answer(question, if yes { "Yes" } else { "No" });
+        self.answered(app, question, yes, all, "click");
+        let changed = state.log.answer(question, said(yes, all));
         drop(state);
         self.changed(app, changed);
     }
 
-    fn answered(&self, app: &AppHandle, question: &str, yes: bool, how: &str) {
-        log::info!("answered {} ({how} in the chat)", if yes { "yes" } else { "no" });
+    fn answered(&self, app: &AppHandle, question: &str, yes: bool, all: bool, how: &str) {
+        log::info!("answered {} ({how} in the chat)", said(yes, all));
         app.state::<Arc<Verbose>>()
-            .event(question, "answered", json!({"yes": yes, "how": format!("{how} in the chat")}));
-        app.state::<Brain>().send_answer(question, yes);
+            .event(question, "answered", json!({"yes": yes, "all": all, "how": format!("{how} in the chat")}));
+        app.state::<Brain>().send_answer_all(question, yes, all);
     }
 
-    /// The microphone: start listening, hands-free (it sends when you stop talking),
-    /// or, listening, send what's been said so far.
+    /// The microphone: start listening, hands-free (it stops when you stop talking: the words go into the box),
+    /// or, listening, stop and write down what's been said so far.
     fn mic(&self, app: &AppHandle) {
         let mut state = self.state.lock().unwrap();
         if state.recorder.is_some() {
@@ -286,7 +296,7 @@ impl Chat {
         self.emit(app, ChatEvent::Listening { on: true });
     }
 
-    /// Done listening: what was said goes to Natro, or answers her question.
+    /// Done listening: what was said goes into the box as words to send, or answers her question.
     fn listened(&self, app: &AppHandle) {
         let Some(recorder) = self.state.lock().unwrap().recorder.take() else {
             return;
@@ -300,6 +310,17 @@ impl Chat {
         let brain = app.state::<Brain>();
         let mut state = self.state.lock().unwrap();
         let question = state.log.waiting();
+        // Not an answer: the words go into the box, for him to read and send (or change) himself.
+        if question.is_none() {
+            let Some(id) = brain.send_dictation(&pcm) else {
+                drop(state);
+                return self.notice(app, "Natro is offline");
+            };
+            log::info!("dictated {:.1} s as {id}", pcm.len() as f64 / 16_000.0);
+            state.dictating = Some(id);
+            drop(state);
+            return self.notice(app, "Writing down what you said…");
+        }
         // An answer to her question leaves them for the request after it.
         let files = if question.is_none() { state.attached.clone() } else { Vec::new() };
         let Some(id) = brain.send_audio(&pcm, question.as_deref(), &files) else {
@@ -321,11 +342,25 @@ impl Chat {
         self.changed(app, changed);
     }
 
+    /// The words of what he dictated (brain.rs, "dictated"): into the box.
+    pub fn dictated(&self, app: &AppHandle, id: &str, text: &str) {
+        let mut state = self.state.lock().unwrap();
+        if state.dictating.as_deref() != Some(id) {
+            return;
+        }
+        state.dictating = None;
+        drop(state);
+        if text.trim().is_empty() {
+            return self.notice(app, "Didn't catch that");
+        }
+        self.emit(app, ChatEvent::Dictated { text: text.trim().to_string() });
+    }
+
     /// A new chat, on the phone too (and Natro starts a new conversation). A question waiting gets a no.
     fn clear(&self, app: &AppHandle) {
         let mut state = self.state.lock().unwrap();
         if let Some(question) = state.log.waiting() {
-            self.answered(app, &question, false, "new chat");
+            self.answered(app, &question, false, false, "new chat");
         }
         state.log.clear();
         state.pictures.clear();
@@ -337,10 +372,10 @@ impl Chat {
     }
 
     /// A question about the phone's request, answered here.
-    fn answer_for(&self, app: &AppHandle, device: &str, question: &str, yes: bool) {
-        log::info!("answered {} for the {device} (click in the chat)", if yes { "yes" } else { "no" });
-        app.state::<Brain>().send_answer_for(question, yes, device);
-        let changed = self.state.lock().unwrap().log.answer_for(device, question, if yes { "Yes" } else { "No" });
+    fn answer_for(&self, app: &AppHandle, device: &str, question: &str, yes: bool, all: bool) {
+        log::info!("answered {} for the {device} (click in the chat)", said(yes, all));
+        app.state::<Brain>().send_answer_for_all(question, yes, all, device);
+        let changed = self.state.lock().unwrap().log.answer_for(device, question, said(yes, all));
         self.changed(app, changed);
     }
 
@@ -508,7 +543,7 @@ impl Chat {
     pub fn cleared(&self, app: &AppHandle) {
         let mut state = self.state.lock().unwrap();
         if let Some(question) = state.log.waiting() {
-            self.answered(app, &question, false, "new chat");
+            self.answered(app, &question, false, false, "new chat");
         }
         state.log.clear();
         state.pictures.clear();
@@ -564,6 +599,26 @@ impl Chat {
 
     fn notice(&self, app: &AppHandle, text: &str) {
         self.emit(app, ChatEvent::Notice { text: text.into() });
+    }
+
+    /// What's open, from the brain, for the panel.
+    pub fn panel(&self, app: &AppHandle, message: &Value) {
+        let text = |key: &str| message[key].as_str().unwrap_or_default().to_string();
+        self.emit(app, ChatEvent::Panel {
+            name: text("name"),
+            title: text("title"),
+            summary: text("summary"),
+            groups: message["groups"].clone(),
+            link: text("link"),
+            off: message["off"].as_bool().unwrap_or(false),
+            // Gym's muscle heat map (server/natro_agent/gym_heat.py), drawn by GymHeat.svelte; null for the rest.
+            heat: message["heat"].clone(),
+        });
+    }
+
+    pub fn open_items(&self, app: &AppHandle, message: &Value) {
+        let summary = message["summary"].as_str().unwrap_or_default().to_string();
+        self.emit(app, ChatEvent::Open { summary, groups: message["groups"].clone() });
     }
 
     fn emit(&self, app: &AppHandle, event: ChatEvent) {
@@ -643,10 +698,20 @@ pub fn chat_mic(app: AppHandle) {
 
 /// A question's Yes or No; device: whose question, for one about the phone's request.
 #[tauri::command]
-pub fn chat_answer(app: AppHandle, question: String, yes: bool, device: Option<String>) {
+pub fn chat_answer(app: AppHandle, question: String, yes: bool, device: Option<String>, all: Option<bool>) {
+    let all = all.unwrap_or(false);
     match device.filter(|d| !d.is_empty()) {
-        Some(device) => app.state::<Chat>().answer_for(&app, &device, &question, yes),
-        None => app.state::<Chat>().answer(&app, &question, yes),
+        Some(device) => app.state::<Chat>().answer_for(&app, &device, &question, yes, all),
+        None => app.state::<Chat>().answer(&app, &question, yes, all),
+    }
+}
+
+/// How an answer shows in the chat.
+fn said(yes: bool, all: bool) -> &'static str {
+    match (yes, all) {
+        (true, true) => "Yes to all",
+        (true, false) => "Yes",
+        _ => "No",
     }
 }
 
@@ -665,6 +730,18 @@ pub fn chat_open_picture(app: AppHandle, id: String) {
 #[tauri::command]
 pub fn chat_queue(app: AppHandle, id: String, run: bool) {
     app.state::<Chat>().run_queued(&app, &id, run);
+}
+
+/// The panel beside the chat asks the brain what's open; the answer comes as ChatEvent::Open.
+#[tauri::command]
+pub fn chat_open_items(app: AppHandle) {
+    app.state::<Brain>().send_json(json!({"type": "open_get"}));
+}
+
+/// A panel beside the chat (Money, Gym) asks the brain; the answer comes as ChatEvent::Panel.
+#[tauri::command]
+pub fn chat_panel(app: AppHandle, name: String) {
+    app.state::<Brain>().send_json(json!({"type": "panel_get", "name": name}));
 }
 
 #[tauri::command]

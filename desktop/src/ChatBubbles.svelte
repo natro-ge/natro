@@ -1,7 +1,7 @@
 <script lang="ts" module>
   // What the chat shows, as chat.rs sends it.
   export type Step = { label: string; icon: string; image: string | null }
-  // answer: empty while Natro waits; then "Yes", "No", or what was typed or said.
+  // answer: empty while Natro waits; then "Yes", "Yes to all", "No", or what was typed or said.
   // device: whose question, for one about a request made on the phone ("" for the PC's).
   export type Question = { id: string; text: string; answer: string; device: string }
   // asked: typed, or her English for what was said; heard: the Georgian, for a spoken request.
@@ -50,7 +50,7 @@
     queued: Queued[]
     // Picture id -> data URL.
     pictures: Record<string, string>
-    answer: (question: Question, yes: boolean) => void
+    answer: (question: Question, yes: boolean, all?: boolean) => void
     runQueued: (item: Queued, run: boolean) => void
     openPicture: (id: string) => void
   }
@@ -97,6 +97,7 @@
       {:else}
         <div class="choices">
           <button class="yes" onclick={() => answer(question, true)}>Yes</button>
+          <button class="all" title="Yes to this and to everything else this request asks" onclick={() => answer(question, true, true)}>Yes to all</button>
           <button class="no" onclick={() => answer(question, false)}>No</button>
         </div>
       {/if}
@@ -154,7 +155,7 @@
     box-sizing: border-box;
     max-width: 78%;
     padding: 9px 14px;
-    border-radius: 18px;
+    border-radius: 8px;
     font-size: 14px;
     line-height: 1.45;
     overflow-wrap: anywhere;
@@ -162,26 +163,23 @@
     cursor: auto;
     animation: pop 420ms var(--spring) both;
   }
-  /* The owner's: on the right, in Natro's green. */
+  /* The owner's: on the right, a black block. */
   .you {
     align-self: flex-end;
-    border-bottom-right-radius: 6px;
     background: var(--green);
-    color: #fff;
-    box-shadow: 0 4px 16px color-mix(in srgb, var(--green-glow) 22%, transparent);
+    color: var(--on-ink);
     transform-origin: bottom right;
     white-space: pre-wrap;
   }
-  /* The phone's requests: the same green, a shade quieter, with where they were asked above. */
+  /* The phone's requests: the same block, a shade quieter, with where they were asked above. */
   .you.elsewhere {
-    background: linear-gradient(135deg, #2f6b2d 0%, #3d8f3e 100%);
-    box-shadow: none;
+    background: var(--ink-quiet);
   }
   .from {
     align-self: flex-end;
     margin: 4px 6px -4px;
     font-size: 11px;
-    font-weight: 500;
+    font-weight: 600;
     color: var(--text-dim);
     user-select: none;
   }
@@ -203,9 +201,11 @@
     gap: 6px;
     padding: 6px;
     background: var(--glass-dense);
+    backdrop-filter: var(--frost);
   }
   .you.shots {
     background: var(--glass-dense);
+    backdrop-filter: var(--frost);
     border: 1px solid var(--border);
   }
   .queued .kept {
@@ -226,15 +226,13 @@
     stroke-width: 2;
     stroke-linecap: round;
   }
-  /* Hers: on the left, in glass. */
+  /* Hers: on the left, on white paper with a black line, readable over anything. */
   .natro {
     align-self: flex-start;
     border: 1px solid var(--border);
-    border-bottom-left-radius: 6px;
     background: var(--glass-dense);
-    box-shadow:
-      inset 0 1px 0 0 var(--highlight),
-      0 4px 16px rgba(0, 0, 0, 0.1);
+    backdrop-filter: var(--frost);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.1);
     color: var(--text);
     transform-origin: bottom left;
   }
@@ -368,7 +366,7 @@
     animation: shimmer 1.5s linear infinite;
   }
 
-  /* The dock's dot: amber while she asks, red when something went wrong. */
+  /* The dock's dot: blue while she asks, red when something went wrong. */
   .orb {
     position: relative;
     flex: none;
@@ -385,7 +383,7 @@
     position: absolute;
     inset: 0;
     border-radius: 50%;
-    background: #f5a623;
+    background: var(--signal);
     animation: pulse 1.7s cubic-bezier(0.2, 0.6, 0.35, 1) infinite;
   }
   .question p {
@@ -403,10 +401,10 @@
     margin: 9px 0 1px 16px;
   }
   .choices button {
-    height: 28px;
-    padding: 0 16px;
-    border: none;
-    border-radius: 14px;
+    height: 32px;
+    padding: 0 18px;
+    border: 1px solid var(--line-strong);
+    border-radius: 8px;
     font: inherit;
     font-size: 13px;
     font-weight: 600;
@@ -422,18 +420,25 @@
   }
   .yes {
     background: var(--green);
-    color: #fff;
+    color: var(--on-ink);
   }
   .yes:hover {
-    filter: brightness(1.1);
+    background: var(--ink-hover);
+  }
+  .all {
+    background: var(--wash);
+    color: var(--signal);
+    border-color: var(--signal) !important;
+  }
+  .all:hover {
+    background: var(--wash-hover);
   }
   .no {
-    background: var(--decline);
+    background: var(--paper);
     color: var(--text);
   }
   .no:hover {
-    background: #ff453a;
-    color: #fff;
+    background: var(--decline);
   }
   .answer {
     display: block;

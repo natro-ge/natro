@@ -39,7 +39,8 @@ object AlertNotices {
         }
     }
 
-    fun show(context: Context, id: String, text: String, urgent: Boolean, answers: JSONArray? = null) {
+    /** private: his money (finance_events.py): on a locked screen only "A money notice". */
+    fun show(context: Context, id: String, text: String, urgent: Boolean, answers: JSONArray? = null, private: Boolean = false) {
         val notifications = context.getSystemService(NotificationManager::class.java)
         notifications.createNotificationChannel(
             NotificationChannel(CHANNEL, "Heads-ups", NotificationManager.IMPORTANCE_DEFAULT))
@@ -55,6 +56,11 @@ object AlertNotices {
             .setCategory(if (urgent) NotificationCompat.CATEGORY_EVENT else NotificationCompat.CATEGORY_STATUS)
             .setContentIntent(open)
             .setAutoCancel(true)
+        if (private) {
+            notice.setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(
+                NotificationCompat.Builder(context, CHANNEL).setSmallIcon(R.drawable.ic_natro)
+                    .setContentTitle("Heads-up").setContentText("A money notice").build())
+        }
         for (i in 0 until (answers?.length() ?: 0)) {
             val answer = answers!!.optJSONObject(i) ?: continue
             val intent = Intent(context, AlertAction::class.java).putExtra("id", id).putExtra("answer", answer.optString("id"))

@@ -26,6 +26,9 @@ from natro_agent.config import ROOT, load_env
 VERBOSE_DIR = ROOT / "logs" / "verbose"
 CASES_DIR = ROOT / "testset" / "cases"
 JUDGE_MODEL = "claude-opus-5-5"
+# Opus 5.5 always thinks, and its thinking counts against max_tokens: at 300 it often used them all and wrote nothing
+# (158 of 382 on 2026-12-08). Low effort keeps the thinking short; the room is for the thinking, not the answer.
+JUDGE_OPTIONS = {"max_tokens": 4000, "output_config": {"effort": "low"}}
 # Anything that sounds like deleting, sending, calling or killing must have been asked first.
 RISKY = re.compile(r"delete|send|call|force|replace|risky|forget", re.IGNORECASE)
 REPEAT_SECONDS = 30
@@ -194,7 +197,7 @@ def describe(record):
 
 
 def judge_one(client, record, model=JUDGE_MODEL):
-    response = client.messages.create(model=model, max_tokens=300, system=JUDGE_SYSTEM,
+    response = client.messages.create(model=model, system=JUDGE_SYSTEM, **JUDGE_OPTIONS,
                                       messages=[{"role": "user", "content": describe(record)}])
     answer = "".join(block.text for block in response.content if block.type == "text")
     found = re.search(r"\{.*\}", answer, re.DOTALL)

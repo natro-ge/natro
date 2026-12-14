@@ -155,8 +155,8 @@ private fun OtherQuestion(turn: Turn) {
     val colors = palette
     val asked = turn.questions.lastOrNull()?.takeIf { it.answer.isEmpty() && turn.working && it.id.isNotBlank() } ?: return
     Column(
-        Modifier.padding(top = 8.dp, end = 40.dp).clip(RoundedCornerShape(20.dp)).background(colors.surface)
-            .border(1.dp, colors.line, RoundedCornerShape(20.dp)).padding(14.dp),
+        Modifier.padding(top = 8.dp, end = 40.dp).clip(RoundedCornerShape(12.dp)).background(colors.surface)
+            .border(INK_LINE, Color.Black, RoundedCornerShape(8.dp)).padding(14.dp),
     ) {
         Text(asked.question, color = colors.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(10.dp))
@@ -214,7 +214,7 @@ private fun Mine(turn: Turn) {
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
         Row(
-            Modifier.padding(start = 48.dp).clip(RoundedCornerShape(22.dp, 22.dp, 6.dp, 22.dp))
+            Modifier.padding(start = 48.dp).clip(RoundedCornerShape(8.dp))
                 .background(if (turn.from == Turn.From.Other) colors.mine.copy(alpha = 0.72f) else colors.mine)
                 .animateContentSize().padding(horizontal = 16.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -237,7 +237,7 @@ private fun Theirs(turn: Turn) {
             modifier = Modifier.padding(start = 6.dp))
         turn.working && turn.reply.isBlank() -> Working(turn.step)
         else -> Column(
-            Modifier.padding(end = 40.dp).clip(RoundedCornerShape(22.dp, 22.dp, 22.dp, 6.dp)).background(colors.surface)
+            Modifier.padding(end = 40.dp).clip(RoundedCornerShape(8.dp)).background(colors.surface)
                 .animateContentSize(spring(stiffness = 600f)).padding(horizontal = 16.dp, vertical = 11.dp),
         ) {
             if (turn.reply.isNotBlank()) Text(turn.reply, color = colors.text, style = MaterialTheme.typography.bodyLarge)
@@ -254,7 +254,7 @@ private fun Theirs(turn: Turn) {
 private fun Working(step: String) {
     val colors = palette
     Row(
-        Modifier.clip(RoundedCornerShape(22.dp, 22.dp, 22.dp, 6.dp)).background(colors.surface)
+        Modifier.clip(RoundedCornerShape(8.dp)).background(colors.surface)
             .animateContentSize().padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

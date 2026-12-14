@@ -282,3 +282,49 @@ def test_a_meeting_heads_up_says_nothing_to_claude(tmp_path):
     shown = run(devices(server, alert_hello("phone", "phone"), play=play))
     assert shown["speak"] and shown["kind"] == "meetings"
     assert agent.private_notes == [] and not agent.personal_next
+
+
+# --- Quiet hours and end dates ------------------------------------------------------------------
+
+def test_quiet_hours_span_midnight():
+    from natro_agent import quiet
+    span = quiet.hours("23:00-08:00")
+    late = datetime(2026, 12, 13, 23, 30, tzinfo=timezone())
+    assert quiet.until(late, span) == datetime(2026, 12, 14, 8, 0, tzinfo=timezone())
+    assert quiet.until(late.replace(hour=7), span) == datetime(2026, 12, 13, 8, 0, tzinfo=timezone())
+    assert quiet.until(late.replace(hour=12), span) is None
+    assert quiet.hours("off") is None and quiet.hours("nonsense") is None
+    assert quiet.until(late.replace(hour=14), quiet.hours("13:00-15:00")) is not None
+
+
+def test_at_night_an_email_waits_for_the_morning_but_a_meeting_doesnt(tmp_path, monkeypatch):
+    monkeypatch.setenv("NATRO_QUIET_HOURS", "23:00-08:00")
+    night = datetime(2026, 10, 18, 23, 30, tzinfo=timezone())
+    watchers, _ = make(tmp_path, mail(("m1", "Giorgi <g@example.com>", "The contract")), now=night)
+    watchers.items = []
+    watch(watchers, kind="email", **{"from": "Giorgi"})
+    run(watchers.check())
+    assert watchers.deliver.alerts == [] and watchers.waiting[0]["held"]
+    watchers._alert({"id": "w1", "kind": "meetings", "urgent": True}, "Flight in 10 minutes.", night)
+    assert [alert["text"] for alert in watchers.deliver.alerts] == ["Flight in 10 minutes."]
+    morning = night.replace(day=19, hour=8, minute=1)
+    watchers.now = lambda: morning
+    watchers._mail_at = time.monotonic()  # no new mail check, just the held ones
+    run(watchers.check())
+    assert [alert["text"] for alert in watchers.deliver.alerts][-1] == "Giorgi emailed: The contract"
+    assert watchers.waiting == []
+
+
+def test_a_watcher_ends_when_he_said(tmp_path):
+    watchers, _ = make(tmp_path)
+    said = watch(watchers, kind="notification", app="Wolt", until="2026-10-20")
+    assert said.startswith("OK, I'll tell you whenever your phone gets a notification from Wolt, until Tuesday 20 Oct.")
+    assert "until Tuesday 20 Oct" in run(watchers.list({}))
+    with pytest.raises(ToolError):
+        watch(watchers, kind="notification", app="Wolt", until="2026-10-01")
+    watchers.now = lambda: datetime(2026, 10, 20, 23, 0, tzinfo=timezone())
+    run(watchers.check())
+    assert any(item.get("app") == "Wolt" for item in watchers.items)  # still that day
+    watchers.now = lambda: datetime(2026, 10, 21, 0, 1, tzinfo=timezone())
+    run(watchers.check())
+    assert not any(item.get("app") == "Wolt" for item in watchers.items)

@@ -1,0 +1,33 @@
+# Every push and pull request: the server's tests. In natro-dev it also checks out natro-finance (with the
+# FINANCE_DEPLOY_KEY secret: the private half of a read-only deploy key on that repo), so
+# tests/test_finance_contract.py checks the Finance fields Natro relies on are still in its contract. Elsewhere, or
+# without the secret, that one test is skipped.
+name: CI
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    env:
+      HAS_FINANCE: ${{ secrets.FINANCE_DEPLOY_KEY != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        if: github.repository == 'natro-ge/natro-dev' && env.HAS_FINANCE == 'true'
+        with:
+          repository: natro-ge/natro-finance
+          ssh-key: ${{ secrets.FINANCE_DEPLOY_KEY }}
+          path: natro-finance
+          sparse-checkout: internal/connect/testdata
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e "server[dev]"
+      - run: python -m pytest server -q -rs
+        env:
+          NATRO_FINANCE_FIELDS: ${{ github.workspace }}/natro-finance/internal/connect/testdata/v1_fields.txt

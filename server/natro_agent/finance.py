@@ -16,7 +16,7 @@ import urllib.parse
 import urllib.request
 
 from natro_agent.financist import Financist
-from natro_agent.tool_calls import ASKER
+from natro_agent.tool_calls import ASK, ASKER
 from natro_agent.tools import Tool, ToolError
 
 DEFAULT_URL = "http://127.0.0.1:8090"
@@ -36,6 +36,14 @@ def get(url, token):
         return response.read().decode("utf-8")
 
 
+def post(url, token, body):
+    """POST a JSON body, for a text answer (blocking)."""
+    request = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), method="POST", headers={
+        "Authorization": f"Bearer {token}", "User-Agent": "Natro", "Content-Type": "application/json"})
+    with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
+        return response.read().decode("utf-8")
+
+
 def refusal_text(body):
     """What a 4xx from the connector says, with what it would have taken, or None if it isn't from the connector."""
     try:
@@ -49,9 +57,12 @@ def refusal_text(body):
 class FinanceAPI:
     """The connector. url and token: NATRO_FINANCE_URL and NATRO_FINANCE_TOKEN. get: for tests."""
 
-    def __init__(self, url=None, token=None, get=get):
+    def __init__(self, url=None, token=None, get=get, write_token=None, post=post):
         self.url = (url or os.environ.get("NATRO_FINANCE_URL") or DEFAULT_URL).rstrip("/")
         self.token = token or os.environ.get("NATRO_FINANCE_TOKEN")
+        # The connector's few writes (its actions): a token of their own, none: no writes.
+        self.write_token = write_token or os.environ.get("NATRO_FINANCE_WRITE_TOKEN")
+        self._post = post
         self._get = get
 
     @property
@@ -70,6 +81,20 @@ class FinanceAPI:
                 raise ToolError(said)
             raise ToolError(f"The finance app refused Natro ({e.code}): its token may have changed.")
         except OSError as e:  # the app is restarting for a deploy, or down
+            raise ToolError(f"The finance app isn't answering right now: {e}")
+
+    async def write(self, action, **body):
+        """One of the connector's writes (its docs/CONNECT.md): the answer, as a dict."""
+        url = f"{self.url}{PREFIX}/actions/{action}"
+        try:
+            return json.loads(await asyncio.to_thread(self._post, url, self.write_token, body))
+        except urllib.error.HTTPError as e:
+            said = refusal_text(e.read().decode("utf-8", "replace"))
+            if said and e.code not in (401, 404):
+                raise ToolError(said)
+            raise ToolError(f"The finance app didn't take the write ({e.code}): its write token may be missing or "
+                            "changed, or it doesn't have writes yet.")
+        except OSError as e:
             raise ToolError(f"The finance app isn't answering right now: {e}")
 
 
@@ -183,7 +208,9 @@ class Finance:
                  "A quick look at his money, from his Finance Planner (TBC, Bank of Georgia, cash): balances, what's "
                  "spendable and set aside, net worth, this month's spending against a typical month, budgets near their "
                  "limit, his next salary and the bills before it. For when he only wants a number: \"what's my balance?\", "
-                 "\"how much have I spent this month?\". Amounts are in lari unless a field names another currency.",
+                 "\"how much have I spent this month?\". Amounts are in lari unless a field names another currency. To let him "
+                 "open a page of it in his Finance app, link it: [budgets](natrofinance://budgets), also goals, "
+                 "subscriptions, networth, activity.",
                  {"type": "object", "properties": {}}, now, "natro", private=True),
             Tool("financist",
                  "His financial planner, a specialist who goes through his real spending, income, budgets, goals and debts, "
@@ -196,4 +223,81 @@ class Finance:
                      "price, the date, what he's weighing, and for a follow-up what the planner already told him.")},
                   "required": ["question"]},
                  financist, "natro", private=True, whole=True, seconds=FINANCIST_SECONDS),
+        ] + (self.write_tools() if self.api.write_token else [])
+
+    async def _write(self, question, action, **body):
+        """Ask him in these words, then write; the reply is the connector's line, and the undo is kept for "undo that"."""
+        not_behind_a_lock()
+        ask = ASK.get()
+        if ask is None or not await ask(question, f"finance {action}"):
+            return "I didn't write it.\n(He said no, or didn't answer in time, so nothing changed in his Finance app.)"
+        answer = await self.api.write(action, **body)
+        self.last_undo = answer.get("undo")
+        return f"{answer.get('said') or 'Done.'}\n(Undo within 10 minutes: finance_undo.)"
+
+    def write_tools(self):
+        """The few writes to his Finance app: each asks first, in words the server writes, and stays off a locked phone."""
+        async def cash(args):
+            amount = str(args.get("amount") or "").strip()
+            currency = (args.get("currency") or "GEL").upper()
+            what = " ".join(str(args.get("what") or "").split())
+            category = " ".join(str(args.get("category") or "").split())
+            if not amount:
+                raise ToolError("Say how much he paid.")
+            question = f"Add {amount} {currency} cash" + (f" for {what}" if what else "") + \
+                (f" ({category})" if category else "") + " to your Finance app?"
+            return await self._write(question, "cash", amount=amount, currency=currency, what=what, category=category)
+
+        async def categorize(args):
+            id, category = args.get("transaction_id"), " ".join(str(args.get("category") or "").split())
+            if not id or not category:
+                raise ToolError("Say which payment (its id, from the finance tools) and which category.")
+            rule = bool(args.get("rule"))
+            question = f"Set payment {id}'s category to {category}" + \
+                (", and the merchant's next payments too?" if rule else "?")
+            return await self._write(question, "categorize", transaction_id=int(id), category=category, rule=rule)
+
+        async def note(args):
+            id, text = args.get("transaction_id"), " ".join(str(args.get("note") or "").split())
+            if not id:
+                raise ToolError("Say which payment (its id, from the finance tools).")
+            question = f"Note \"{text}\" on payment {id}?" if text else f"Clear payment {id}'s note?"
+            return await self._write(question, "note", transaction_id=int(id), note=text)
+
+        async def undo(args):
+            not_behind_a_lock()
+            last = getattr(self, "last_undo", None)
+            if not last:
+                raise ToolError("There's no write of Natro's to undo since she started.")
+            answer = await self.api.write("undo", undo=last)
+            self.last_undo = None
+            return answer.get("said") or "Undone."
+
+        id_field = {"type": "integer", "description": "The payment's id, from finance_now or the financist."}
+        return [
+            Tool("finance_add_cash",
+                 "Add a cash expense to his Finance app, for what he paid in cash (\"I paid 20 lari cash for a taxi\"). It "
+                 "asks him first, in its own words, and is off while his phone is locked.",
+                 {"type": "object", "properties": {
+                     "amount": _text("How much, as a number (\"20\", \"12.50\")."),
+                     "currency": _text("GEL, USD, EUR or GBP; GEL if he didn't say."),
+                     "what": _text("What for, in a few words (\"taxi\")."),
+                     "category": _text("A category of his only if he named one; otherwise it's guessed from what.")},
+                  "required": ["amount", "what"]},
+                 cash, "natro", confirm=True, own_question=True, final=True, private=True, changes=True),
+            Tool("finance_categorize",
+                 "Set a payment's category in his Finance app, optionally for the merchant's next payments too (rule). It "
+                 "asks him first.",
+                 {"type": "object", "properties": {"transaction_id": id_field, "category": _text("The category's name."),
+                                                   "rule": {"type": "boolean", "description": "The merchant's next payments too."}},
+                  "required": ["transaction_id", "category"]},
+                 categorize, "natro", confirm=True, own_question=True, final=True, private=True, changes=True),
+            Tool("finance_note",
+                 "Put a note on a payment in his Finance app (\"that was Nino's birthday\"). It asks him first.",
+                 {"type": "object", "properties": {"transaction_id": id_field, "note": _text("The note; empty clears it.")},
+                  "required": ["transaction_id", "note"]},
+                 note, "natro", confirm=True, own_question=True, final=True, private=True, changes=True),
+            Tool("finance_undo",
+                 "Undo your last write to his Finance app (cash, a category, a note), within 10 minutes of it: \"undo that\".",
+                 {"type": "object", "properties": {}}, undo, "natro", final=True, private=True, changes=True),
         ]

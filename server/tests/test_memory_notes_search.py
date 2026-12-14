@@ -28,8 +28,8 @@ def test_memory_remembers_and_forgets(tmp_path):
 
 
 def test_only_forget_asks():
-    remember, forget = Memory(None).tools()
-    assert not remember.confirm and forget.confirm
+    remember, forget, checkup = Memory(None).tools()
+    assert not remember.confirm and forget.confirm and not checkup.confirm
 
 
 def test_notes(tmp_path):

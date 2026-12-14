@@ -1,16 +1,12 @@
 """The briefing: his day in one tool call, when he asks ("brief me", "what's my day like?").
 
 briefing gathers at once: the weather where he lives (weather.py), what's left in his calendar today and
-what's on tomorrow, tasks overdue or due today or tomorrow, reminders still to come today, and unread
-email in Gmail's Primary tab since the last briefing (the last day the first time, at most a week back).
-A part that fails says so and the rest still come. Natro words it (NATRO.md, "Your briefing"). Personal:
-Claude only.
+what's on tomorrow, tasks overdue or due today or tomorrow, and reminders still to come today. A part that
+fails says so and the rest still come. Natro words it (NATRO.md, "Your briefing"). Personal: Claude only.
 
-When the last briefing was, is kept in briefing.json. One asked again within AGAIN_MINUTES (he didn't hear
-it, or asks on the other device) covers the same emails as that one, not only what came in between.
+No email (his call, 2026-12-10): he reads it himself; gmail_search is there when he asks.
 """
 import asyncio
-import json
 from datetime import datetime, time, timedelta
 
 from natro_agent import log
@@ -18,21 +14,16 @@ from natro_agent.config import timezone
 from natro_agent.google_tools import task_due
 from natro_agent.tools import Tool
 
-AGAIN_MINUTES = 60
-FIRST_DAYS = 1  # the first briefing's emails: from this many days back
-MOST_DAYS = 7  # never further back than this
-EMAILS = 5
 MOST_TASKS = 15
 MOST_REMINDERS = 10
 
 
 class Briefing:
-    """path: briefing.json. google: a google_tools.Google (None: not signed in). weather: a weather.Weather.
+    """google: a google_tools.Google (None: not signed in). weather: a weather.Weather.
     reminders: a reminders.Reminders (None: no reminders, as in the typed chat). leaving: async (now) -> when to leave
     for today's first meeting at a place, in a line (watchers.Watchers's first_leaving; None: not said)."""
 
-    def __init__(self, path, google=None, weather=None, reminders=None, leaving=None):
-        self.path = path
+    def __init__(self, google=None, weather=None, reminders=None, leaving=None):
         self.google = google
         self.weather = weather
         self.reminders = reminders
@@ -43,24 +34,20 @@ class Briefing:
         return [Tool(
             "briefing",
             "His briefing, all at once: the weather where he lives, his calendar for the rest of today and "
-            "tomorrow, tasks overdue or due today or tomorrow, reminders still to come today, and unread emails "
-            "in his Primary inbox since the last briefing. For \"brief me\", \"what's my day like?\", \"what's "
+            "tomorrow, tasks overdue or due today or tomorrow, and reminders still to come today. For \"brief me\", \"what's my day like?\", \"what's "
             "on today?\".",
             {"type": "object", "properties": {}}, self.run, "natro")]
 
     async def run(self, args=None):
         now = self.now()
-        since = self._since(now)
         parts = await asyncio.gather(self._weather(), self._calendar(now), self._tasks(now), self._reminders(now),
-                                     self._email(since), return_exceptions=True)
+                                     return_exceptions=True)
         lines = [f"Briefing for {now:%A %d %B}, {now:%H:%M}."]
-        for title, part in zip(("Weather", "Calendar", "Tasks", "Reminders", "Email"), parts):
+        for title, part in zip(("Weather", "Calendar", "Tasks", "Reminders"), parts):
             if isinstance(part, BaseException):
                 log.write("error", step="briefing", part=title, error=repr(part))
                 part = f"{title}: couldn't get it ({part})."
             lines.append(part)
-        if not isinstance(parts[-1], BaseException) and self.google:
-            self._save(since, now)
         return "\n\n".join(line for line in lines if line)
 
     # The parts
@@ -72,7 +59,7 @@ class Briefing:
 
     async def _calendar(self, now):
         if not self.google:
-            return "Calendar, tasks and email: Google isn't signed in."
+            return "Calendar and tasks: Google isn't signed in."
         tomorrow = now.date() + timedelta(days=1)
         rest, next_day = await asyncio.gather(
             self.google.events(start=now.isoformat(timespec="minutes"),
@@ -123,29 +110,3 @@ class Briefing:
             lines.append(f"- and {len(timed) - MOST_REMINDERS} more today")
         lines += [f"- When his {device} is back: \"{text}\"" for device, text in on_return]
         return "Reminders still to come today:\n" + ("\n".join(lines) or "None.")
-
-    async def _email(self, since):
-        if not self.google:
-            return ""
-        query = f"in:inbox category:primary is:unread after:{int(since.timestamp())}"
-        found = await self.google.search_mail(query, max_results=EMAILS)
-        found = "None." if found == "No emails match." else found
-        return f"Email, unread in Primary since {since:%a %d %b %H:%M}:\n{found}"
-
-    # When the last one was
-
-    def _since(self, now):
-        """Where this briefing's emails start: the last briefing (or the one before it, if that was moments ago)."""
-        oldest = now - timedelta(days=MOST_DAYS)
-        try:
-            kept = json.loads(self.path.read_text(encoding="utf-8"))
-            at, since = datetime.fromisoformat(kept["at"]), datetime.fromisoformat(kept["since"])
-        except (OSError, ValueError, KeyError, TypeError):
-            return now - timedelta(days=FIRST_DAYS)
-        start = since if now - at < timedelta(minutes=AGAIN_MINUTES) else at
-        return max(start, oldest)
-
-    def _save(self, since, now):
-        partial = self.path.with_suffix(".part")
-        partial.write_text(json.dumps({"at": now.isoformat(), "since": since.isoformat()}), encoding="utf-8")
-        partial.replace(self.path)

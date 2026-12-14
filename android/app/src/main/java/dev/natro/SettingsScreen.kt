@@ -192,8 +192,8 @@ private fun PowerCard(on: Boolean, status: Natro.Status, setPower: (Boolean) -> 
         setPower(now)
     }
     Row(
-        Modifier.padding(top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(colors.surface)
-            .clickable { change(!on) }.padding(18.dp),
+        Modifier.padding(top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.surface)
+            .border(INK_LINE, Color.Black, RoundedCornerShape(12.dp)).clickable { change(!on) }.padding(18.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(48.dp).clip(CircleShape).background(round), contentAlignment = Alignment.Center) {
@@ -218,9 +218,10 @@ private fun PowerCard(on: Boolean, status: Natro.Status, setPower: (Boolean) -> 
 internal fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {
     val colors = palette
     Spacer(Modifier.height(22.dp))
-    Text(title.uppercase(), color = colors.faint, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.8.sp,
+    Text(title.uppercase(), color = colors.muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.8.sp,
         modifier = Modifier.padding(start = 6.dp, bottom = 8.dp))
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(colors.surface), content = content)
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.surface)
+        .border(1.dp, colors.line, RoundedCornerShape(12.dp)), content = content)
 }
 
 @Composable

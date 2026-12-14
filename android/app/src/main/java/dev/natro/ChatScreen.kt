@@ -245,8 +245,8 @@ private fun KeptCard(kept: Kept) {
     val haptics = LocalHapticFeedback.current
     val time = remember(kept.time) { DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(kept.time)) }
     Column(
-        Modifier.padding(horizontal = 12.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp))
-            .background(colors.surface).border(1.dp, colors.line, RoundedCornerShape(24.dp)).padding(18.dp),
+        Modifier.padding(horizontal = 12.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp))
+            .background(colors.surface).border(1.dp, colors.line, RoundedCornerShape(12.dp)).padding(18.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(8.dp).clip(CircleShape).background(colors.accent))
@@ -276,8 +276,8 @@ internal fun QuestionCard(question: Natro.Question) {
     val colors = palette
     val haptics = LocalHapticFeedback.current
     Column(
-        Modifier.padding(horizontal = 12.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp))
-            .background(colors.surface).border(1.dp, colors.line, RoundedCornerShape(24.dp)).padding(18.dp),
+        Modifier.padding(horizontal = 12.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp))
+            .background(colors.surface).border(1.dp, colors.line, RoundedCornerShape(12.dp)).padding(18.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(8.dp).clip(CircleShape).background(colors.accent))
@@ -300,6 +300,11 @@ internal fun QuestionCard(question: Natro.Question) {
                 haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                 Natro.answer(true)
             }
+        }
+        Spacer(Modifier.height(8.dp))
+        PillButton("Yes to all", WASH, SIGNAL, Modifier.fillMaxWidth()) {
+            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+            Natro.answer(true, all = true)
         }
         Spacer(Modifier.height(10.dp))
         Text("Or say \"OK Natro, yes\" or \"no\".", color = colors.faint, fontSize = 12.sp,
@@ -334,7 +339,7 @@ private fun Notice(modifier: Modifier) {
 @Composable
 fun PillButton(text: String, background: Color, color: Color, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Box(
-        modifier.height(44.dp).clip(RoundedCornerShape(22.dp)).background(background).clickable(onClick = onClick)
+        modifier.height(44.dp).clip(RoundedCornerShape(6.dp)).background(background).clickable(onClick = onClick)
             .padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center,
     ) {

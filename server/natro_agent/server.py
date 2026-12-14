@@ -22,26 +22,34 @@ import sys
 import threading
 import time
 from contextvars import ContextVar
+from datetime import datetime
 
 from websockets.asyncio.server import serve
 from websockets.exceptions import ConnectionClosed
 
-from natro_agent import log
+from natro_agent import log, upkeep
 from natro_agent.agent import PICTURE_MINUTES
 from natro_agent.aloud import SAID, Aloud
 from natro_agent.app_updates import AppUpdates
 from natro_agent.background import Background
 from natro_agent.cards import Cards
 from natro_agent.chats import SharedChat
+from natro_agent.clipboard import Clipboard
 from natro_agent.convert import Converter, available as converters
 from natro_agent.pdf import PdfTools
-from natro_agent.config import ROOT, load_env
+from natro_agent.config import ROOT, load_env, timezone
 from natro_agent.dashboard import Dashboard
 from natro_agent.delivery import Delivery
 from natro_agent.devices import RemoteDevice
 from natro_agent.files import Transfers, safe_name
 from natro_agent.follow_ups import FollowUps
 from natro_agent.jobs import Jobs
+from natro_agent.finance import FinanceAPI
+from natro_agent.finance_events import FinanceEvents
+from natro_agent.memory import monthly_checkup
+from natro_agent.open_items import OpenItems
+from natro_agent.gym_copy import GymCopy
+from natro_agent.panels import Panels
 from natro_agent.keys import RESTART_CODE, Keys
 from natro_agent.mcp_client import MCPServers
 from natro_agent.pending import PendingRequests
@@ -174,6 +182,8 @@ class Server:
         self.jobs = jobs
         self.routines = routines if jobs else None
         self.background = Background(agent, self.chat, self.delivery, jobs, self.routines) if jobs else None
+        if jobs:
+            self._interrupted(jobs)
         self.watchers = watchers
         self.keys = keys
         self.phone_messages = PhoneMessages(agent.devices, self.chat, self.delivery.used, self._month)
@@ -191,7 +201,7 @@ class Server:
                  "picture_sent": self._picture_sent}
         # This is the order of their tools in her prompt, and of what a device hears when it connects.
         features = [feature for feature in (
-            transfers, Aloud(agent.devices), WorksOn(agent.devices), pending, reminders, jobs, self.routines, watchers,
+            transfers, Clipboard(agent.devices), Aloud(agent.devices), WorksOn(agent.devices), pending, reminders, jobs, self.routines, watchers,
             converter, converter and PdfTools(converter), people, sending, keys,
             self.delivery, self.phone_messages, self.background, *features) if feature]
         for feature in features:
@@ -304,8 +314,10 @@ class Server:
             pieces.append(piece)
             loop.call_soon_threadsafe(post_english)
 
+        dictate = bool(data.get("dictate"))  # the PC's chat box: the words come back to be edited and sent by him
         try:
-            georgian, english, voice_cost = await asyncio.to_thread(self.voice.process, pcm, on_english, timing.voice)
+            georgian, english, voice_cost = await asyncio.to_thread(
+                self.voice.process, pcm, None if dictate else on_english, timing.voice)
         except Exception as e:
             log.write("error", device=device.name, error=repr(e), step="voice")
             device.post(type="error", id=id, message=f"The voice pipeline failed: {e}")
@@ -313,6 +325,10 @@ class Server:
         # A quick thread can return before the loop gets to its pieces, and the phone adds a piece
         # that comes after "heard" to the whole translation: post them now.
         post_english()
+        if dictate:
+            self._count_voice(device, voice_cost)
+            device.post(type="dictated", id=id, text=english, georgian=georgian)
+            return
         device.post(type="heard", id=id, georgian=georgian, english=english)
         follow_up = bool(data.get("follow_up"))  # from its listening after a reply (follow_ups.py)
         if answer_to := data.get("answer_to"):
@@ -335,6 +351,16 @@ class Server:
         """Voice spending that didn't become a request still counts toward the month."""
         self.agent.ledger.add(voice_cost)
         log.write("voice", device=device.name, voice_cost=round(voice_cost, 6), **fields)
+
+    def _interrupted(self, jobs):
+        """Jobs the last restart ended (jobs.py): each is shown as a job that didn't finish (on the next device that
+        shows jobs, if none is online yet), so he can ask for it again."""
+        for job in jobs.interrupted:
+            self.delivery.job_done(job, "I was restarted while working on this, so it didn't finish. Ask me again "
+                                        "if you still want it.", ok=False)
+            if self.routines and job.routine:
+                self.routines.ran(job.routine, "interrupted", "Natro was restarted during it.")
+        jobs.interrupted = []
 
     async def _respond(self, device, id, english, voice_cost, heard="", spoken=False, shown=None, queued=None,
                        timing=None, files=(), follow_up=False):
@@ -400,7 +426,7 @@ class Server:
         if asking is None or (asking.name, id) not in self._questions:
             return  # a late answer (a notification still up): Natro isn't waiting for it any more
         asking.answered(id, data)
-        self.chat.answered(asking.name, id, "Yes" if yes else "No")
+        self.chat.answered(asking.name, id, ("Yes to all" if data.get("all") else "Yes") if yes else "No")
         if asking is not device or for_job:
             asking.post(type="answered", id=id, yes=yes)
 
@@ -502,18 +528,23 @@ async def run():
     agent = await build_agent(servers, reminders=reminders, google=google, travel=travel, places=places,
                               watchers=watchers)
     agent.devices = devices
+    if getattr(agent, "fitness", None):  # it took the agent's devices before this one replaced them
+        agent.fitness.devices = devices
     agent.known_tools = KnownTools(ROOT / "devices.json")  # the service's alone: the typed chat's dry-run PC isn't his
     token = os.environ.get("NATRO_DEVICE_TOKEN")
     if not token:
         print("NATRO_DEVICE_TOKEN is not set: any device that can reach this address may connect.")
     transfers = Transfers(ROOT / "transfers", agent.devices)
+    jobs, pending = Jobs(ROOT / "jobs.json"), PendingRequests(ROOT / "pending.json", agent.devices)
     updates = AppUpdates(ROOT / "app", agent.devices, token)
-    server = Server(agent, make_voice(), token, transfers, PendingRequests(ROOT / "pending.json", agent.devices),
-                    reminders, Jobs(), watchers, Converter(transfers),
+    # A copy of his workout log, for the Gym panel's heat map with the phone away (gym_copy.py).
+    gym_copy = GymCopy(agent.fitness, ROOT / "gym" / "gymlog.json") if getattr(agent, "fitness", None) else None
+    server = Server(agent, make_voice(), token, transfers, pending, reminders, jobs, watchers, Converter(transfers),
                     Keys(ROOT / ".env", ROOT / "tokens" / "settings-pin.json"), Routines(ROOT / "routines.json", places),
                     People(ROOT / "memory" / "people.md"),
-                    features=[places, PlaceActions(ROOT / "place_actions.json", places),
-                              Cards(ROOT / "cards", devices, places), updates])
+                    features=[OpenItems(google, reminders, jobs, watchers, pending),
+                              Panels(FinanceAPI(), getattr(agent, "fitness", None), gym_copy=gym_copy), places, PlaceActions(ROOT / "place_actions.json", places),
+                              Cards(ROOT / "cards", devices, places), updates] + ([gym_copy] if gym_copy else []))
     print(f"Converters: {', '.join(name for name, there in converters().items() if there) or 'none'}")
     host, port = os.environ.get("NATRO_LISTEN", DEFAULT_LISTEN).rsplit(":", 1)
     dashboard = Dashboard(server, host, places=PlacesPage(places))
@@ -535,7 +566,13 @@ async def run():
             print(f"Natro is listening on {host}:{port}; the dashboard is http://{host}:{port}/dashboard")
             clocks = [asyncio.create_task(server.reminders.run()), asyncio.create_task(server.watchers.run()),
                       asyncio.create_task(server.routines.run()), asyncio.create_task(agent.keep_warm()),
-                      asyncio.create_task(updates.run())]
+                      asyncio.create_task(updates.run()), asyncio.create_task(upkeep.watchdog()),
+                      asyncio.create_task(upkeep.Disk(server.delivery.tell, ROOT).run()),
+                      asyncio.create_task(upkeep.heartbeat()),
+                      asyncio.create_task(monthly_checkup(agent.memory, server.delivery.tell,
+                                                          ROOT / "memory_checkup.txt", lambda: datetime.now(timezone()))),
+                      asyncio.create_task(FinanceEvents(FinanceAPI(), ROOT / "finance_events.json",
+                                                        server.delivery.alert).run())]
             try:
                 await listener.serve_forever()
             except asyncio.CancelledError:

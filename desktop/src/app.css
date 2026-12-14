@@ -1,36 +1,82 @@
-/* The look of the NatsarkekiaAI dock (github.com/tuxa4life/NatsarkekiaAI, public/style.css). */
-:root {
-  --text: #333;
-  --text-dim: rgba(51, 51, 51, 0.4);
-  --glass: rgba(255, 255, 255, 0.15);
-  --border: rgba(255, 255, 255, 0.3);
-  --highlight: rgba(255, 255, 255, 0.5);
-  --shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.1);
-  --green: linear-gradient(135deg, #10820c 0%, #0fb912 100%);
-  --green-glow: #0fb912;
-  /* The ✕ beside Natro's question. */
-  --decline: rgba(0, 0, 0, 0.08);
-  /* The reply box: the same glass, thicker, as there's more to read over whatever is behind it. */
-  --glass-thick: rgba(255, 255, 255, 0.8);
-  /* The chat's: thicker still, as it sits over whatever is open, text and all. */
-  --glass-dense: rgba(255, 255, 255, 0.92);
-  --link: #0a7a0d;
+/* Ink, frosted (option B of "Natro: softer, translucent Ink" in Claude Design, 2026-12-14): see-through white
+   sheets with a hairline instead of a black line, black ink, one blue for what waits on him. Dark (Settings, Dark;
+   theme.ts puts data-theme="dark" on <html>) is the same Ink turned over: near-black frosted sheets, near-white
+   ink, a lighter blue. The fonts are bundled, so they show offline too. */
+@import '@fontsource-variable/inter';
+@import '@fontsource/space-grotesk/500.css';
+@import '@fontsource/space-grotesk/700.css';
 
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+:root {
+  --text: #000;
+  --text-dim: #6b6f76;
+  --rule: #d9dce1;
+  --signal: #2e5c99;
+  --wash: #eef3fa;
+  --problem: #b3261e;
+  /* The dock's pill (black: Dock.svelte turns the ink white inside it). */
+  --glass: #000;
+  --border: rgba(0, 0, 0, 0.12);
+  /* The dock's own line stays solid: it's a black pill. */
+  --border-solid: #000;
+  --highlight: transparent;
+  --shadow: 0 8px 30px rgba(0, 0, 0, 0.12);
+  /* Frost: what's behind blurs (inside the window; the desktop itself only shows through). */
+  --frost: blur(24px) saturate(1.4);
+  /* What was green: ink. Its glow is the signal blue, in focus rings and the listening pulse. */
+  --green: #000;
+  --green-glow: var(--signal);
+  /* Small buttons' grey (the ✕ beside her question and the like). */
+  --decline: #eef0f2;
+  /* The reply box and the chat: frosted white sheets. Windows can't blur the desktop behind a see-through
+     window, so they stay white enough (86%) to read over any wallpaper. */
+  --glass-thick: rgba(255, 255, 255, 0.86);
+  --glass-dense: rgba(255, 255, 255, 0.86);
+  --link: var(--signal);
+  /* On an ink fill (his messages, the Send and Yes buttons, a switch that's on): its text, and its hover. */
+  --on-ink: #fff;
+  --ink-hover: #2b2d31;
+  /* The phone's requests: the same block, a shade quieter. */
+  --ink-quiet: #3a3d42;
+  /* Solid paper: Settings' card, the No button, the reply box's Send. */
+  --paper: #fff;
+  --field-solid: #f3f4f6;
+  /* The reply box's answer field, over the frosted sheet. */
+  --field-glass: rgba(255, 255, 255, 0.6);
+  /* Outlined buttons (No, the choices). */
+  --line-strong: rgba(0, 0, 0, 0.18);
+  --wash-hover: #dde7f5;
+  --display: 'Space Grotesk', 'Inter Variable', 'Segoe UI', sans-serif;
+
+  font-family: 'Inter Variable', 'Segoe UI Variable Text', 'Segoe UI', sans-serif;
   color: var(--text);
+  color-scheme: light;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --text: #fff;
-    --text-dim: rgba(255, 255, 255, 0.4);
-    --glass: rgba(30, 30, 30, 0.4);
-    --border: rgba(255, 255, 255, 0.2);
-    --decline: rgba(255, 255, 255, 0.14);
-    --glass-thick: rgba(30, 30, 30, 0.8);
-    --glass-dense: rgba(34, 34, 36, 0.93);
-    --link: #4cd64f;
-  }
+:root[data-theme='dark'] {
+  --text: #f2f3f5;
+  --text-dim: #9aa0a8;
+  --rule: #34373d;
+  --signal: #7ea6e0;
+  --wash: rgba(126, 166, 224, 0.14);
+  --problem: #f2766b;
+  /* The dock stays a black pill; a hairline keeps it apart from a dark wallpaper. */
+  --border: rgba(255, 255, 255, 0.12);
+  --border-solid: #3a3d42;
+  --shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
+  --green: #f2f3f5;
+  --decline: #34373d;
+  /* Dark sheets, as dense as the light ones, for the same reason (nothing behind the window blurs). */
+  --glass-thick: rgba(24, 25, 28, 0.9);
+  --glass-dense: rgba(24, 25, 28, 0.9);
+  --on-ink: #111214;
+  --ink-hover: #d0d3d8;
+  --ink-quiet: #b9bdc4;
+  --paper: #1d1e22;
+  --field-solid: #2a2c31;
+  --field-glass: rgba(255, 255, 255, 0.06);
+  --line-strong: rgba(255, 255, 255, 0.2);
+  --wash-hover: rgba(126, 166, 224, 0.24);
+  color-scheme: dark;
 }
 
 /* The window is see-through: only the dock shows. */

@@ -23,7 +23,8 @@ Kinds:
                  rest of that meeting's: going or not, he's dealt with it. So does leaving Home from LEFT_EARLY before
                  the leave time.
 
-A watcher goes after its first match (once) or stays. An urgent one (meetings always) is said out loud where he
+A watcher goes after its first match (once), at the end it was given (until: "for this week", "till Friday"), or
+stays. In quiet hours (quiet.py) an alert that isn't urgent is held, and shown when they end. An urgent one (meetings always) is said out loud where he
 is; the rest only show. An alert goes to every device that says "alerts" in its hello and into the chat; one
 that no device could show waits for one until it's stale (an email's or a notification's after STALE_HOURS, a
 meeting's once it starts). The next request a model answers hears of an email or a notification (Sonnet answers
@@ -49,9 +50,9 @@ import time
 from datetime import datetime, timedelta
 from email.utils import parseaddr
 
-from natro_agent import log
+from natro_agent import log, quiet
 from natro_agent.config import timezone
-from natro_agent.google_tools import header_map
+from natro_agent.google_tools import as_moment, header_map, parse_when
 from natro_agent.places import meters
 from natro_agent.tools import Tool, ToolError
 from natro_agent.travel import COORDINATES, MODE_WORDS, minutes_words
@@ -168,6 +169,9 @@ class Watchers:
                      "minutes": {"type": "integer", "description": "Meetings: how long before; default 10."},
                      "once": {"type": "boolean"},
                      "urgent": {"type": "boolean"},
+                     "until": {"type": "string", "description": "When to stop, if he said (\"this week\", \"till "
+                                                               "Friday\"): 2026-10-06 (through that day) or "
+                                                               "2026-10-06T15:00."},
                  }, "required": ["kind"]},
                  self.watch, "natro", changes=True, final=True),
             Tool("watchers_list",
@@ -191,6 +195,12 @@ class Watchers:
         item = {"id": f"w{int(time.time() * 1000):x}{next(self._ids)}", "kind": kind, "once": bool(args.get("once")),
                 "urgent": bool(args.get("urgent")), "made": ms(now)}
         later = ""
+        if str(args.get("until") or "").strip():
+            end = parse_when(str(args["until"]))
+            end = as_moment(end) + timedelta(days=1) if not isinstance(end, datetime) else end  # through that day
+            if end <= now:
+                raise ToolError("until is already past.")
+            item["until"] = ms(end)
         if kind == "email":
             if not self.google:
                 raise ToolError("His Google account isn't signed in, so you can't watch his email.")
@@ -222,6 +232,8 @@ class Watchers:
             item.update(minutes=minutes, urgent=True, once=False)
             self.items = [old for old in self.items if old["kind"] != "meetings"]  # one is enough
             said = f"OK, I'll give you a heads-up {minutes} minutes before each meeting."
+        if item.get("until"):
+            said = f"{said[:-1]}, until {until_words(item, now)}."
         self.items.append(item)
         self._save()
         if kind == "notification":
@@ -234,6 +246,7 @@ class Watchers:
         for item in self.items:
             how = ", once" if item["once"] else ""
             how += ", said out loud" if item["urgent"] else ""
+            how += f", until {until_words(item, self.now())}" if item.get("until") else ""
             lines.append(f"- {item['id']}: {describe(item)}{how}")
         lines = ["Watching for:", *lines] if lines else ["Not watching for anything."]
         recent = [alert for alert in self.told if isinstance(alert, dict) and alert.get("text")]
@@ -270,12 +283,15 @@ class Watchers:
             await asyncio.sleep(CHECK_SECONDS)
 
     async def check(self):
+        now = self.now()
+        self._expire(now)
+        self._unhold(now)
         if not self.google:
             return
-        now = self.now()
         if any(item["kind"] == "meetings" for item in self.items):
             await self._meetings(now)
-        if any(item["kind"] == "email" for item in self.items) and time.monotonic() - self._mail_at >= EMAIL_SECONDS:
+        if any(item["kind"] == "email" for item in self.items) and (
+                not self._mail_at or time.monotonic() - self._mail_at >= EMAIL_SECONDS):  # the first at once
             self._mail_at = time.monotonic()
             await self._email(now)
 
@@ -474,12 +490,41 @@ class Watchers:
         if watcher["once"]:
             self._remove(watcher)
 
+    def _expire(self, now):
+        """Watchers past their end go, without a word: he chose when."""
+        ended = [item for item in self.items if item.get("until") and item["until"] <= ms(now)]
+        for item in ended:
+            log.write("watcher", event="ended", id=item["id"])
+            self._remove(item)
+
+    def _unhold(self, now):
+        """Quiet hours over: the alerts held in them, to his devices (those no device shows keep waiting)."""
+        held = [alert for alert in self.waiting if alert.get("held") and alert["held"] <= ms(now)]
+        if not held:
+            return
+        for alert in held:
+            self.waiting.remove(alert)
+            alert.pop("held")
+            if alert["until"] <= ms(now):
+                log.write("watcher", event="stale", id=alert["id"])
+            elif self.deliver(alert):
+                log.write("watcher", event="alert", id=alert["id"], watcher=alert.get("watcher"), held=True)
+            else:
+                self.waiting.append(alert)
+        self._save()
+
     def _alert(self, watcher, text, now, until=None, key=None, **more):
         alert = {"id": f"al{int(time.time() * 1000):x}{next(self._ids)}", "watcher": watcher["id"],
                  "kind": watcher["kind"], "text": text, "urgent": watcher["urgent"], "due": ms(now),
                  "until": ms(until or now + timedelta(hours=STALE_HOURS)), "key": key, **more}
         self.told = (self.told + [alert])[-MOST:]
-        if self.deliver(alert):
+        morning = None if watcher["urgent"] else quiet.until(now)
+        if morning:
+            # Held till the quiet hours end, and stale STALE_HOURS after that rather than after it came.
+            alert.update(held=ms(morning), until=max(alert["until"], ms(morning + timedelta(hours=STALE_HOURS))))
+            self.waiting.append(alert)
+            log.write("watcher", event="held", id=alert["id"], watcher=watcher["id"])
+        elif self.deliver(alert):
             log.write("watcher", event="alert", id=alert["id"], watcher=watcher["id"], text=text)
         else:
             self.waiting.append(alert)
@@ -497,7 +542,9 @@ class Watchers:
         now = ms(self.now())
         waiting, self.waiting = self.waiting, []
         for alert in waiting:
-            if alert["until"] <= now:
+            if alert.get("held", 0) > now:  # quiet hours: not yet
+                self.waiting.append(alert)
+            elif alert["until"] <= now:
                 log.write("watcher", event="stale", id=alert["id"])
             elif not self.deliver(alert):
                 self.waiting.append(alert)
@@ -531,6 +578,14 @@ class Watchers:
         partial.write_text(json.dumps({"watchers": self.items, "waiting": self.waiting, "told": self.told},
                                       ensure_ascii=False, indent=1), encoding="utf-8")
         partial.replace(self.path)
+
+
+def until_words(item, now):
+    """When a watcher ends, as "Friday 18 Dec" (through that day) or "Friday 18 Dec 15:00"."""
+    end = datetime.fromtimestamp(item["until"] / 1000, now.tzinfo)
+    if (end.hour, end.minute) == (0, 0):
+        return f"{end - timedelta(days=1):%A %d %b}"
+    return f"{end:%A %d %b %H:%M}"
 
 
 def leave_words(what, where, trip, start, leave, now):

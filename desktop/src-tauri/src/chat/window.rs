@@ -89,7 +89,7 @@ impl Chat {
         let listening = state.recorder.take().is_some();
         let before = std::mem::take(&mut state.before);
         let declined = state.log.waiting().and_then(|question| {
-            self.answered(app, &question, false, "closing");
+            self.answered(app, &question, false, false, "closing");
             state.log.answer(&question, "No")
         });
         let turn = self.turn.fetch_add(1, Ordering::SeqCst) + 1;

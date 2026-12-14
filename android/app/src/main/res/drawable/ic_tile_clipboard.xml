@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The "Clipboard to PC" tile's icon: a clipboard, at 24 dp. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M8,5 L7,5 Q5,5 5,7 L5,19 Q5,21 7,21 L17,21 Q19,21 19,19 L19,7 Q19,5 17,5 L16,5"
+        android:strokeWidth="2"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M10,3 L14,3 Q15,3 15,4 L15,6 Q15,7 14,7 L10,7 Q9,7 9,6 L9,4 Q9,3 10,3 Z"
+        android:strokeWidth="2"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M9,12 L15,12 M9,16 L13,16"
+        android:strokeWidth="2"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round" />
+</vector>

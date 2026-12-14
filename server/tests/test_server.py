@@ -111,6 +111,26 @@ def test_spoken_request_counts_voice_cost():
     assert abs(seen[-1]["cost"] - (0.002 + 0.000125)) < 1e-5  # the voice and Haiku
 
 
+def test_dictation_only_gives_the_words_back():
+    voice = FakeVoice(("ქრომი გახსენი", "Open Chrome.", 0.002))
+    client = FakeClient()
+    server = Server(Agent(client=client), voice=voice, token="secret")
+
+    async def device(ws, port):
+        await ws.send(json.dumps(HELLO))
+        await ws.recv()
+        await ws.send(json.dumps({"type": "audio", "id": "r1", "dictate": True}))
+        await ws.send(b"\x01\x00" * 1600)
+        while True:
+            message = json.loads(await ws.recv())
+            if message.get("type") == "dictated":
+                return [message]
+
+    [dictated] = run(session(server, device))
+    assert dictated == {"type": "dictated", "id": "r1", "text": "Open Chrome.", "georgian": "ქრომი გახსენი"}
+    assert client.requests == []  # nothing was asked of Natro
+
+
 def test_spoken_no_to_a_question():
     voice = FakeVoice(("ზედმეტად ...", "Force close Spotify.", 0.001), ("ოკ ნატრო, არა", "OK Natro, no.", 0.001))
     server = Server(Agent(client=risky_turn()), voice=voice, token="secret")
@@ -183,8 +203,10 @@ def test_health_and_device_list():
         return body, set(agent.devices), [tool.name for tool in agent.offered_tools()]
 
     body, devices, tools = run(session(server, device))
-    # The server's own say_out_loud (aloud.py) and work_on (works_on.py), then the PC's.
-    assert body == b"ok\n" and devices == {"pc"} and tools == ["say_out_loud", "work_on", "pc_force_close_app"]
+    # The server's own copy_clipboard and put_on_clipboard (clipboard.py), say_out_loud (aloud.py) and work_on
+    # (works_on.py), then the PC's.
+    assert body == b"ok\n" and devices == {"pc"} and tools == ["copy_clipboard", "put_on_clipboard", "say_out_loud",
+                                                                "work_on", "pc_force_close_app"]
 
 
 def test_the_picture_he_just_sent_is_there_for_a_while():
@@ -258,7 +280,8 @@ def test_a_feature_offers_what_it_has():
 
     noted, cancelled = run(session(server, device))
     assert noted["text"] == "hello" and cancelled["id"] == "f1" and feature.cancelled
-    assert [tool.name for tool in agent.own_tools] == ["say_out_loud", "work_on", "a_tool"]
+    assert [tool.name for tool in agent.own_tools] == ["copy_clipboard", "put_on_clipboard", "say_out_loud", "work_on",
+                                                       "a_tool"]
     assert feature.heard == [("connected", "pc"), ("disconnected", "pc")]
     assert all(callable(given) for given in (feature.asking, feature.entry, feature.handling, feature.respond))
     assert feature.asking() is None and feature.entry() is None

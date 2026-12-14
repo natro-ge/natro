@@ -253,6 +253,11 @@ object Natro {
         send(JSONObject().put("type", "phone_message_gone").put("key", key))
     }
 
+    /** GymLog's workout log changed (GymChanged): the brain asks it for an export. Offline, it asks on reconnecting. */
+    fun gymChanged() {
+        send(JSONObject().put("type", "gym_changed"))
+    }
+
     /** A reminder's Snooze: it comes back in 10 minutes (the brain answers with reminder_snoozed). */
     fun snooze(context: Context, id: String) {
         if (!send(JSONObject().put("type", "reminder_snooze").put("id", id).put("minutes", 10))) {
@@ -285,12 +290,13 @@ object Natro {
         bubbleShows(BubbleKind.Thinking, "Thinking…")
     }
 
-    fun answer(yes: Boolean) {
+    /** all: his Yes to all, the rest of this request's questions answered yes without asking (tool_calls._ask). */
+    fun answer(yes: Boolean, all: Boolean = false) {
         val asked = question.value ?: return
         question.value = null
-        asked.turn?.let { turn -> turns.update { Chat.answered(it, turn, if (yes) "Yes" else "No") } }
+        asked.turn?.let { turn -> turns.update { Chat.answered(it, turn, if (yes && all) "Yes to all" else if (yes) "Yes" else "No") } }
         afterAnswer(yes)
-        send(JSONObject().put("type", "answer").put("id", asked.id).put("yes", yes))
+        send(JSONObject().put("type", "answer").put("id", asked.id).put("yes", yes).put("all", yes && all))
     }
 
     /** After his answer: she goes on with the phone's request; a background job's goes on out of sight. */

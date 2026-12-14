@@ -141,6 +141,29 @@ def check_project(value):
     return value
 
 
+def check_trello_key(value):
+    """Only its shape: trying it needs the token too, and the two may be saved together."""
+    if not re.fullmatch(r"[0-9a-f]{32}", value):
+        raise Refused("Not a Trello API key (32 letters and digits, from trello.com/power-ups/admin).")
+    return value
+
+
+def check_trello_token(value):
+    # Not the Power-Up's secret (64 hex characters, no ATTA): that one Trello refuses as a token.
+    if not re.fullmatch(r"ATTA[0-9A-Za-z]{56,80}", value):
+        raise Refused("Not a Trello token: it starts with ATTA (shown after Allow). The Power-Up's secret isn't it.")
+    return value
+
+
+def check_trello_board(value):
+    """A board's short link, or its address (trello.com/b/<short link>/...)."""
+    if match := re.fullmatch(r"(?:https?://)?(?:www\.)?trello\.com/b/([A-Za-z0-9]{8})(?:/.*)?", value):
+        return match[1]
+    if re.fullmatch(r"[A-Za-z0-9]{8}", value):
+        return value
+    raise Refused("Not a Trello board: paste its address (trello.com/b/...).")
+
+
 @dataclass
 class Field:
     key: str
@@ -163,6 +186,11 @@ FIELDS = [
           note="Natro warns at 80% and asks before using Claude past it"),
     Field("NATRO_TIMEZONE", "Time zone", check_timezone),
     Field("GOOGLE_CLOUD_PROJECT", "Google Cloud project", check_project, note="Speech-to-Text"),
+    Field("NATRO_TRELLO_KEY", "Trello API key", check_trello_key, secret=True,
+          note="Your board by voice: from trello.com/power-ups/admin (a Power-Up's API key)"),
+    Field("NATRO_TRELLO_TOKEN", "Trello token", check_trello_token, secret=True,
+          note="From the Token link beside that key, after Allow"),
+    Field("NATRO_TRELLO_BOARD", "Trello board", check_trello_board, note="The board's address"),
 ]
 
 

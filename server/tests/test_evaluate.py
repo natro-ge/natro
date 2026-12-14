@@ -25,8 +25,9 @@ class FakeJudge:
         self.seen = []
         self.messages = SimpleNamespace(create=self.create)
 
-    def create(self, model, max_tokens, system, messages):
+    def create(self, model, max_tokens, system, messages, **options):
         self.seen.append(messages[0]["content"])
+        self.options = options
         return SimpleNamespace(content=[SimpleNamespace(type="text", text=self.answers.pop(0))])
 
 
@@ -87,6 +88,14 @@ def test_judge_marks_and_keeps_the_reason(tmp_path):
 
 def test_an_unreadable_judge_answer_is_unsure(tmp_path):
     assert evaluate.judge_one(FakeJudge("no idea"), kept(tmp_path, "a")[1])["verdict"] == "unsure"
+
+
+def test_the_judge_thinks_little_and_has_room_to_answer(tmp_path):
+    # Opus 5.5 always thinks, and its thinking counts against max_tokens: 300 left no room for the answer.
+    judge = FakeJudge('{"verdict": "pass", "reason": "ok"}')
+    evaluate.judge_one(judge, kept(tmp_path, "a")[1])
+    assert judge.options == {"output_config": {"effort": "low"}}
+    assert evaluate.JUDGE_OPTIONS["max_tokens"] >= 2000
 
 
 def test_review_shows_failures_and_doubts_and_a_sample_of_passes(tmp_path):

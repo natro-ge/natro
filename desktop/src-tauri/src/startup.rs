@@ -102,12 +102,20 @@ fn user() -> Result<String, String> {
     }
 }
 
-/// The task: the program at the user's sign-in, as them. On battery too, for as long as it
+/// Windows woke from sleep: the System log's "The system has returned from a low power state".
+const WAKE: &str = r#"<QueryList><Query Id="0" Path="System"><Select Path="System">*[System[Provider[@Name='Microsoft-Windows-Power-Troubleshooter'] and EventID=1]]</Select></Query></QueryList>"#;
+
+/// The task: the program at the user's sign-in, and again when they unlock the PC or it wakes
+/// from sleep, as them. This PC mostly sleeps rather than restarts, and a sign-in trigger alone
+/// never fires on a wake, so a Natro that had closed stayed closed (2026-12-14). A start while
+/// she runs only hands over to her and ends (lib.rs, the single instance), so several at once
+/// do no harm. On battery too, for as long as it
 /// runs (a task's own are only on mains power, stopped after 3 days), at normal priority (a
 /// task's own is below normal, which would slow her down).
 fn task(program: &Path, user: &str) -> String {
     let program = escape(&program.display().to_string());
     let user = escape(user);
+    let wake = escape(WAKE);
     format!(
         r#"<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
@@ -117,6 +125,13 @@ fn task(program: &Path, user: &str) -> String {
     <LogonTrigger>
       <UserId>{user}</UserId>
     </LogonTrigger>
+    <SessionStateChangeTrigger>
+      <UserId>{user}</UserId>
+      <StateChange>SessionUnlock</StateChange>
+    </SessionStateChangeTrigger>
+    <EventTrigger>
+      <Subscription>{wake}</Subscription>
+    </EventTrigger>
   </Triggers>
   <Principals>
     <Principal id="Author">
@@ -130,6 +145,7 @@ fn task(program: &Path, user: &str) -> String {
     <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
     <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
     <Priority>4</Priority>
+    <MultipleInstancesPolicy>Parallel</MultipleInstancesPolicy>
   </Settings>
   <Actions Context="Author">
     <Exec>
@@ -158,5 +174,8 @@ mod tests {
         assert!(xml.contains("<LogonTrigger>\n      <UserId>PC\\Tom</UserId>"));
         assert!(xml.contains("<DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>"));
         assert!(xml.contains("<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>"));
+        assert!(xml.contains("<StateChange>SessionUnlock</StateChange>"));
+        assert!(xml.contains("Microsoft-Windows-Power-Troubleshooter'] and EventID=1"));
+        assert!(xml.contains("<MultipleInstancesPolicy>Parallel</MultipleInstancesPolicy>"));
     }
 }

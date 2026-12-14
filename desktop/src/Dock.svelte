@@ -192,9 +192,14 @@
 </main>
 
 <style>
-  /* The look is the NatsarkekiaAI dock's (app.css); the motion is Natro's.
+  /* Ink (app.css): a black pill, the ink inside it white; blue only while it hears him or waits on him.
      Keep in step with dock.rs: STAGE 360 × 120, SLIDE_OUT 320 ms. */
   .stage {
+    --text: #fff;
+    --text-dim: #9aa0a8;
+    --decline: rgba(255, 255, 255, 0.16);
+    --green: #fff;
+    color: var(--text);
     --out: cubic-bezier(0.55, 0, 0.75, 0.2);
     --spring: cubic-bezier(0.18, 1.25, 0.4, 1);
     --resize: cubic-bezier(0.2, 0.9, 0.3, 1);
@@ -205,7 +210,7 @@
     position: relative;
     height: 45px;
     margin: 20px auto 0;
-    border-radius: 20px;
+    border-radius: 999px;
     overflow: hidden;
     box-shadow: var(--shadow);
     transform: translateY(-84px) scale(0.94);
@@ -232,7 +237,7 @@
     inset: 0;
     box-sizing: border-box;
     border-radius: inherit;
-    border: 1px solid var(--border);
+    border: 1px solid var(--border-solid);
     background: var(--glass);
     box-shadow: inset 0 1px 0 0 var(--highlight);
   }
@@ -272,15 +277,15 @@
     text-overflow: ellipsis;
   }
 
-  /* Natro works on the phone: a green badge after the label. */
+  /* Natro works on the phone: an outlined badge after the label. */
   .badge {
     flex: none;
     display: inline-flex;
     align-items: center;
     gap: 3px;
-    padding: 2px 7px 2px 5px;
+    padding: 1px 7px 1px 5px;
     border-radius: 999px;
-    background: var(--green);
+    border: 1px solid #fff;
     color: #fff;
     font-size: 11px;
     font-weight: 600;
@@ -299,7 +304,7 @@
     stroke-width: 1.4;
   }
 
-  /* Natro asks: the pill is a button. Over it the dot becomes a green check (yes); the ✕ says no. */
+  /* Natro asks: the pill is a button. Over it the dot becomes a white check (yes); the ✕ says no. */
   .asking .pill {
     cursor: pointer;
   }
@@ -335,7 +340,7 @@
       color 150ms ease;
   }
   .decline:hover {
-    background: #ff453a;
+    background: var(--problem);
     color: #fff;
   }
   .decline svg {
@@ -353,7 +358,7 @@
     animation: shimmer 1.5s linear infinite;
   }
 
-  /* The dot: green and alive while listening, a spinner while thinking, a check when done. */
+  /* The dot: white and alive while listening (a blue pulse), a spinner while thinking, a check when done. */
   .icon {
     position: relative;
     flex: none;
@@ -400,15 +405,16 @@
   .open.asking .orb::before {
     animation: pulse 1.7s cubic-bezier(0.2, 0.6, 0.35, 1) infinite;
   }
-  /* Waiting for a yes or no: amber. Something wrong: red, still. */
+  /* Waiting for a yes or no: blue, ringed white. Something wrong: red, still. */
   .asking .orb {
-    background: linear-gradient(135deg, #c27803 0%, #f5a623 100%);
+    background: var(--signal);
+    box-shadow: 0 0 0 2px #fff;
   }
   .asking .orb::before {
-    background: #f5a623;
+    background: var(--signal);
   }
   .problem .orb {
-    background: linear-gradient(135deg, #b3261e 0%, #ff453a 100%);
+    background: #e5484d;
   }
   .spinner {
     border-radius: 50%;
@@ -422,11 +428,11 @@
     transform: scale(0.4);
   }
   .check circle {
-    fill: var(--green-glow);
+    fill: #fff;
   }
   .check path {
     fill: none;
-    stroke: #fff;
+    stroke: #000;
     stroke-width: 1.8;
     stroke-linecap: round;
     stroke-linejoin: round;

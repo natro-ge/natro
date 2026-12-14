@@ -3,8 +3,8 @@
     python -m natro_agent.google_signin
 
 Needs google-oauth-client.json at the top of the repo: an OAuth client of type
-"Desktop app" from the Google Cloud project, with the Calendar, Tasks and Gmail
-APIs enabled and the consent screen "In production" (in "Testing", Google ends
+"Desktop app" from the Google Cloud project, with the Calendar, Tasks, Gmail,
+Drive, Docs and Sheets APIs enabled and the consent screen "In production" (in "Testing", Google ends
 the sign-in after 7 days). Google warns once that the app isn't verified; that's
 expected for a personal app.
 

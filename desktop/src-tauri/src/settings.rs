@@ -40,6 +40,8 @@ use crate::voice::Voice;
 use crate::works_on::WorksOn;
 
 const LABEL: &str = "settings";
+/// Told to every window when Dark changes: whether it's on (theme.ts).
+const THEME: &str = "theme";
 /// The window (logical pixels): the card, and room for its shadow. Keep in step with Settings.svelte.
 /// It's as tall as the page says, from SHORTEST to TALLEST, and within the screen less MARGIN
 /// (then the fields scroll).
@@ -61,6 +63,8 @@ pub struct Switches {
     pub verbose: bool,
     /// "Start with Windows": Natro starts when he signs in (startup.rs).
     pub startup: bool,
+    /// "Dark": Ink's dark colours in every window (app.css), told to them as "theme".
+    pub dark: bool,
 }
 
 impl Default for Switches {
@@ -71,6 +75,7 @@ impl Default for Switches {
             keep_listening: true,
             verbose: false,
             startup: false,
+            dark: false,
         }
     }
 }
@@ -329,6 +334,7 @@ impl Settings {
                 "keep_listening" => switches.keep_listening = on,
                 "verbose" => switches.verbose = on,
                 "startup" => switches.startup = on,
+                "dark" => switches.dark = on,
                 _ => return,
             }
             *switches
@@ -337,6 +343,7 @@ impl Settings {
             "speak" => app.state::<Arc<Voice>>().speaking.store(on, Ordering::SeqCst),
             "replies" => app.state::<Reply>().set_on(app, on),
             "verbose" => app.state::<Arc<Verbose>>().set(on),
+            "dark" => show_theme(app, on),
             _ => {}
         }
         self.save();
@@ -558,6 +565,26 @@ pub fn settings_keybinds_reset(app: AppHandle) -> Vec<Keybind> {
     app.state::<Settings>().shown_keybinds()
 }
 
+/// Whether the windows are dark, asked by each page as it loads (theme.ts). The windows from
+/// tauri.conf.json (the dock, the reply box, the chat) can ask before setup has read the settings
+/// (lib.rs): then from settings.json itself, so none of them starts light by mistake.
+#[tauri::command]
+pub fn settings_dark(app: AppHandle) -> bool {
+    match app.try_state::<Settings>() {
+        Some(settings) => settings.switches().dark,
+        None => fs::read_to_string(crate::config::Config::load().home.join("settings.json"))
+            .ok()
+            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+            .and_then(|saved| saved["switches"]["dark"].as_bool())
+            .unwrap_or(false),
+    }
+}
+
+/// Tells every window whether it's dark (theme.ts).
+pub fn show_theme(app: &AppHandle, dark: bool) {
+    let _ = app.emit(THEME, dark);
+}
+
 #[tauri::command]
 pub fn settings_switch(app: AppHandle, name: String, on: bool) {
     app.state::<Settings>().set(&app, &name, on);
@@ -615,6 +642,7 @@ mod tests {
             keep_listening: true,
             verbose: true,
             startup: false,
+            dark: false,
         };
         assert_eq!(Settings::load(&home).switches(), expected);
         assert!(!home.join("logs").join("verbose.on").exists());
@@ -643,6 +671,7 @@ mod tests {
             keep_listening: false,
             verbose: false,
             startup: false,
+            dark: false,
         };
         *settings.switches.lock().unwrap() = all_off;
         assert!(settings.save());

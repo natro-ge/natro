@@ -1,7 +1,7 @@
 /* The Settings window's look, for Settings.svelte and its parts (SettingsKeybinds.svelte, SettingsKeys.svelte).
    Only the Settings page loads it (settings.ts). */
 
-/* The dock's look (app.css), as a solid card with room for its shadow: unlike the chat it sits
+/* Ink (app.css), as a solid card with room for its shadow: unlike the chat it sits
    over other windows for a while, with fields to read. Keep in step with settings.rs: the
    window is 760 wide (within a 1366 screen at 125%) and as tall as the card (ROOM: its margins
    and border). It opens from the middle of the screen: settings.rs moves the window there
@@ -16,21 +16,19 @@ button {
 }
 
 .card {
-  --panel: #fafafa;
-  --red: #e5484d;
-  --field: rgba(0, 0, 0, 0.05);
-  --field-line: rgba(0, 0, 0, 0.1);
+  --panel: var(--paper);
+  --red: var(--problem);
+  --field: var(--field-solid);
+  --field-line: var(--rule);
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
   height: calc(100% - 24px);
   margin: 12px;
   border: 1px solid var(--border);
-  border-radius: 20px;
+  border-radius: 12px;
   background: var(--panel);
-  box-shadow:
-    inset 0 1px 0 0 var(--highlight),
-    0 6px 20px rgba(0, 0, 0, 0.16);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.16);
   overflow: hidden;
   font-size: 13.5px;
   opacity: 0;
@@ -58,13 +56,6 @@ button {
     transform: none;
   }
 }
-@media (prefers-color-scheme: dark) {
-  .card {
-    --panel: #222224;
-    --field: rgba(255, 255, 255, 0.07);
-    --field-line: rgba(255, 255, 255, 0.12);
-  }
-}
 
 header {
   display: flex;
@@ -75,8 +66,9 @@ header {
 h1 {
   flex: 1;
   margin: 0;
-  font-size: 16px;
-  font-weight: 600;
+  font-family: var(--display);
+  font-size: 18px;
+  font-weight: 700;
 }
 .dot {
   width: 9px;
@@ -171,7 +163,7 @@ section > .row:last-child {
   text-wrap: pretty;
 }
 
-/* A switch: the dock's green when on. */
+/* A switch: black when on. */
 .switch {
   appearance: none;
   flex: none;
@@ -200,6 +192,7 @@ section > .row:last-child {
   background: var(--green);
 }
 .switch:checked::after {
+  background: var(--on-ink);
   transform: translateX(16px);
 }
 .switch:focus-visible,
@@ -269,7 +262,7 @@ button {
   padding: 0 18px;
   border-radius: 17px;
   background: var(--green);
-  color: #fff;
+  color: var(--on-ink);
   font-weight: 600;
   transition:
     filter 150ms ease,
@@ -434,13 +427,13 @@ button {
 .spinner {
   width: 12px;
   height: 12px;
-  border: 2px solid rgba(255, 255, 255, 0.4);
-  border-top-color: #fff;
+  border: 2px solid color-mix(in srgb, currentColor 40%, transparent);
+  border-top-color: currentColor;
   border-radius: 50%;
   animation: spin 700ms linear infinite;
 }
 
-/* A keybind: its keys as keycaps; a click waits for new ones, in the dock's green. */
+/* A keybind: its keys as keycaps; a click waits for new ones, in black. */
 .keybind {
   cursor: default;
 }

@@ -33,12 +33,19 @@ import kotlinx.coroutines.withContext
 /**
  * "Send to PC" in Android's share sheet. It copies what was shared into Natro's outbox while it's open
  * (Android takes the sharing app's permission back when it closes), then closes; Transfers sends the
- * files on to the PC as soon as Natro is connected, with a notification for how it goes.
+ * files on to the PC as soon as Natro is connected, with a notification for how it goes. Text shared with no
+ * file (a link, a code) goes onto the PC's clipboard instead (PhoneClipboard).
  */
 class ShareActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val shared = sharedFiles(intent)
+        val text = intent?.getStringExtra(Intent.EXTRA_TEXT)
+        // Text with no file (a link, a code): onto the PC's clipboard (Clipboard.kt), which toasts how it went.
+        if (shared.isEmpty() && !text.isNullOrBlank()) {
+            PhoneClipboard.sendToPc(this, text)
+            return finish()
+        }
         when {
             shared.isEmpty() -> return done("There was no file to send.")
             !Prefs.power.value -> return done("Natro is off: turn her on to send files to your PC.")
@@ -87,7 +94,7 @@ private fun Preparing(status: String) {
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)), contentAlignment = Alignment.Center) {
         Column(
             Modifier.padding(32.dp).widthIn(max = 360.dp).fillMaxWidth()
-                .background(palette.surface, RoundedCornerShape(24.dp)).padding(20.dp),
+                .background(palette.surface, RoundedCornerShape(12.dp)).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {

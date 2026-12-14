@@ -76,7 +76,7 @@ internal class Listener : WebSocketListener() {
         webSocket.send(JSONObject().put("type", "hello").put("device", "phone").put("label", "phone")
             .put("token", BuildConfig.NATRO_TOKEN).put("tools", Natro.tools?.specs()).put("files", true)
             .put("chat", true).put("queue", true).put("reminders", true).put("jobs", true).put("alerts", true)
-            .put("watch_notifications", true).put("questions", true).put("say", true).put("places", true).put("cards", true).put("version", BuildConfig.VERSION_CODE)
+            .put("watch_notifications", true).put("questions", true).put("say", true).put("clipboard", true).put("places", true).put("cards", true).put("version", BuildConfig.VERSION_CODE)
             .put("works_on", Prefs.worksOn.value).toString())
     }
 

@@ -120,9 +120,10 @@ class Delivery:
         speaker = self.speaker(viewers) if alert["urgent"] else None
         for device in viewers:
             device.post(type="alert", id=alert["id"], text=alert["text"], kind=alert["kind"], urgent=alert["urgent"],
-                        speak=device is speaker, **({"answers": alert["answers"]} if alert.get("answers") else {}))
+                        speak=device is speaker, **({"answers": alert["answers"]} if alert.get("answers") else {}),
+                        **({"private": True} if alert.get("private") else {}))
         self.chat.reminder(alert["id"], alert["text"], alert=True)
-        if alert["kind"] != "meetings":
+        if alert["kind"] not in ("meetings", "money"):  # money stays out of what she's told
             # So "read it" or "what did it say?" is answered by Sonnet, who is told (the next request counts as
             # personal).
             self.agent.private_notes.append(f"you told him: \"{alert['text']}\"")
@@ -132,9 +133,10 @@ class Delivery:
         return True
 
     def tell(self, text):
-        """Tell him something that happened later (a conversion that failed after Natro answered), as an alert."""
+        """Tell him something that happened later (a conversion that failed after Natro answered), as an alert.
+        Returns whether any device showed it."""
         now = int(time.time() * 1000)
-        self.alert({"id": f"tl{now:x}", "kind": "natro", "text": text, "urgent": False, "due": now,
+        return self.alert({"id": f"tl{now:x}", "kind": "natro", "text": text, "urgent": False, "due": now,
                     "until": now + 12 * 3600 * 1000})
 
     def speaker(self, viewers, on=None):

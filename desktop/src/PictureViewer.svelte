@@ -283,6 +283,7 @@
     position: absolute;
     border: 1px solid var(--border);
     background: var(--glass-dense);
+    backdrop-filter: var(--frost);
     box-shadow:
       inset 0 1px 0 0 var(--highlight),
       0 6px 24px rgba(0, 0, 0, 0.3);

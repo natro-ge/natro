@@ -193,6 +193,11 @@ class PhoneTools(private val context: Context) {
             ToolPicture("The screenshot of his phone's screen is here, and in the chat, where he can see it too.",
                 screen().screenshot(), "image/jpeg", "Phone screen ${SimpleDateFormat("HH.mm", Locale.US).format(Date())}.jpg")
         },
+        Tool("gym", "GymLog, his workout app: one operation of its connector, {op, args}, answered with its JSON " +
+            "(server/natro_agent/fitness.py).", props(
+            "op" to string("The operation (natro-fitness docs/CONNECT.md)."),
+            "args" to JSONObject().put("type", "object"),
+        ), listOf("op"), hidden = true) { Gym.call(context, it) },
     )
 
     /** The tools as the hello describes them. */

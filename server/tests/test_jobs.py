@@ -272,3 +272,36 @@ def test_apps_that_dont_show_jobs_only_see_it_in_the_chat(monkeypatch):
     entry = run(devices(server, hello("pc", "PC"), play=play))
     assert entry["reply"] == FOUND
     assert server.jobs.items[0].state == "done"
+
+
+# --- Kept across a restart ----------------------------------------------------------------------
+
+def test_a_restart_marks_running_jobs_interrupted(tmp_path):
+    path = tmp_path / "jobs.json"
+    jobs = Jobs(path)
+    jobs.run = lambda job: Handle()
+    first = jobs.add(TASK, "pc")
+    done = jobs.add("Check the weather.", "phone")
+    jobs.ended(done, "done", "Sunny.")
+    again = Jobs(path)
+    assert [(job.id, job.state) for job in again.items] == [(first.id, "interrupted"), (done.id, "done")]
+    assert [job.task for job in again.interrupted] == [TASK]
+    assert "interrupted" in run(again.list({}))
+    assert Jobs(path).interrupted == []  # told once
+    again.run = lambda job: Handle()
+    assert again.add("Another.").id == "jb3"  # ids go on from the kept ones
+
+
+def test_he_is_told_of_an_interrupted_job_when_a_device_connects(tmp_path):
+    path = tmp_path / "jobs.json"
+    jobs = Jobs(path)
+    jobs.run = lambda job: Handle()
+    jobs.add(TASK, "pc")
+    server = Server(Agent(client=FakeClient()), jobs=Jobs(path))
+    assert server.jobs.interrupted == []
+
+    async def play(pc):
+        return await take(pc, "job_done")
+
+    shown = run(devices(server, job_hello("pc", "PC"), play=play))
+    assert shown["task"] == TASK and not shown["ok"] and "restarted" in shown["text"]

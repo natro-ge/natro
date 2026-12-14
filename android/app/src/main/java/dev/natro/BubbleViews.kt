@@ -32,7 +32,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -116,43 +115,35 @@ internal class Glass(
     val link: Color,
 )
 
+// Ink: white sheets with a black edge, readable over any app (Theme.kt).
 private val LIGHT_GLASS = Glass(
-    fill = Color.White.copy(alpha = 0.6f),
-    thick = Color.White.copy(alpha = 0.82f),
-    border = Color.White.copy(alpha = 0.6f),
-    highlight = Color.White,
+    fill = Color.White,
+    thick = Color.White,
+    border = Color.Black,
+    highlight = Color.Transparent,
     shadow = Color.Black.copy(alpha = 0.16f),
-    text = Color(0xFF333333),
-    dim = Color(0xFF333333).copy(alpha = 0.4f),
-    button = Color.Black.copy(alpha = 0.08f),
-    link = Color(0xFF0A7A0D),
-)
-
-private val DARK_GLASS = Glass(
-    fill = Color(0xFF1E1E1E).copy(alpha = 0.6f),
-    thick = Color(0xFF1E1E1E).copy(alpha = 0.82f),
-    border = Color.White.copy(alpha = 0.2f),
-    highlight = Color.White.copy(alpha = 0.4f),
-    shadow = Color.Black.copy(alpha = 0.35f),
-    text = Color.White,
-    dim = Color.White.copy(alpha = 0.4f),
-    button = Color.White.copy(alpha = 0.14f),
-    link = Color(0xFF4CD64F),
+    text = Color.Black,
+    dim = Color(0xFF6B6F76),
+    button = Color(0xFFEEF0F2),
+    link = SIGNAL,
 )
 
 @Composable
-private fun glass() = if (isSystemInDarkTheme()) DARK_GLASS else LIGHT_GLASS
+private fun glass() = LIGHT_GLASS
 
-// The dot's colours, each a gradient from deep to bright as on the desktop: green, amber while she
-// asks, red when something is wrong, grey while she's off.
-internal val GREEN = Color(0xFF0FB912)
-private val GREEN_DEEP = Color(0xFF10820C)
-private val AMBER = Color(0xFFF5A623)
-private val AMBER_DEEP = Color(0xFFC27803)
+// The dot's colours, in Ink: black, blue while she asks, red when something is wrong, grey while
+// she's off. (GREEN keeps its old name: it is the ink.)
+internal val GREEN = Color.Black
+private val GREEN_DEEP = Color.Black
+private val AMBER = SIGNAL
+private val AMBER_DEEP = SIGNAL
 private val RED = Color(0xFFFF453A)
 private val RED_DEEP = Color(0xFFB3261E)
 private val GREY = Color(0xFFA0A0A0)
 private val GREY_DEEP = Color(0xFF707070)
+
+/** The desktop's `--out`: leaving things speed up as they go. */
+private val OUT = CubicBezierEasing(0.55f, 0f, 0.75f, 0.2f)
 
 private val ORB = 18.dp
 private val SHADOW_BLUR = 10.dp
@@ -196,8 +187,8 @@ internal fun BubbleFace() {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         AnimatedVisibility(
             visibleState = visible,
-            enter = scaleIn(spring(dampingRatio = 0.55f, stiffness = 500f), initialScale = 0.3f) + fadeIn(tween(140)),
-            exit = scaleOut(tween(200), targetScale = 0.3f) + fadeOut(tween(180)),
+            enter = scaleIn(spring(dampingRatio = 0.6f, stiffness = 900f), initialScale = 0.3f) + fadeIn(tween(120)),
+            exit = scaleOut(tween(170, easing = OUT), targetScale = 0.3f) + fadeOut(tween(150, easing = OUT)),
         ) {
             val pressed by Bubble.pressed
             val over by Bubble.overTarget
@@ -232,8 +223,8 @@ private fun Dot(kind: BubbleKind?, look: Glass) {
     AnimatedContent(
         targetState = shows,
         transitionSpec = {
-            (fadeIn(tween(200)) + scaleIn(spring(dampingRatio = 0.6f, stiffness = 500f), initialScale = 0.4f)) togetherWith
-                (fadeOut(tween(160)) + scaleOut(tween(160), targetScale = 0.4f))
+            (fadeIn(tween(150)) + scaleIn(spring(dampingRatio = 0.6f, stiffness = 900f), initialScale = 0.4f)) togetherWith
+                (fadeOut(tween(110, easing = OUT)) + scaleOut(tween(130, easing = OUT), targetScale = 0.4f))
         },
         contentAlignment = Alignment.Center,
         label = "dot",
@@ -357,18 +348,18 @@ internal fun BubbleLabel() {
     ) {
         AnimatedVisibility(
             visible = visible,
-            enter = scaleIn(spring(dampingRatio = 0.7f, stiffness = 600f), initialScale = 0.4f, transformOrigin = origin) +
-                fadeIn(tween(160)),
-            exit = scaleOut(tween(160), targetScale = 0.6f, transformOrigin = origin) + fadeOut(tween(140)),
+            enter = scaleIn(spring(dampingRatio = 0.7f, stiffness = 1000f), initialScale = 0.4f, transformOrigin = origin) +
+                fadeIn(tween(120)),
+            exit = scaleOut(tween(140, easing = OUT), targetScale = 0.6f, transformOrigin = origin) + fadeOut(tween(120, easing = OUT)),
         ) {
             // Android draws this window see-through (it lets touches through): a thicker tint makes it match the bubble.
             val fill = look.fill.copy(alpha = minOf(1f, look.fill.alpha / Bubble.passThroughAlpha))
-            Box(Modifier.glass(RoundedCornerShape(22.dp), look, fill).padding(horizontal = 20.dp, vertical = 12.dp)) {
+            Box(Modifier.glass(RoundedCornerShape(12.dp), look, fill).padding(horizontal = 20.dp, vertical = 12.dp)) {
                 AnimatedContent(
                     targetState = last,
                     transitionSpec = {
-                        (slideInVertically(tween(260, delayMillis = 70)) { it / 2 } + fadeIn(tween(260, delayMillis = 70))) togetherWith
-                            (slideOutVertically(tween(160)) { -it / 2 } + fadeOut(tween(140))) using
+                        (slideInVertically(spring(0.8f, 900f)) { it / 2 } + fadeIn(tween(160, delayMillis = 40))) togetherWith
+                            (slideOutVertically(tween(130, easing = OUT)) { -it / 2 } + fadeOut(tween(110, easing = OUT))) using
                             SizeTransform(clip = false)
                     },
                     label = "label",
@@ -469,15 +460,15 @@ internal fun BubbleReply() {
     val links = remember(context) {
         object : UriHandler {
             override fun openUri(uri: String) {
-                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uri)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                FinanceLinks.open(context, uri)
             }
         }
     }
     AnimatedVisibility(
         visibleState = visible,
-        enter = scaleIn(spring(dampingRatio = 0.75f, stiffness = 420f), initialScale = 0.15f, transformOrigin = origin) +
-            fadeIn(tween(140)),
-        exit = scaleOut(tween(220), targetScale = 0.15f, transformOrigin = origin) + fadeOut(tween(200)),
+        enter = scaleIn(spring(dampingRatio = 0.78f, stiffness = 800f), initialScale = 0.15f, transformOrigin = origin) +
+            fadeIn(tween(120)),
+        exit = scaleOut(tween(190, easing = OUT), targetScale = 0.15f, transformOrigin = origin) + fadeOut(tween(160, easing = OUT)),
     ) {
         val reply = last ?: return@AnimatedVisibility
         val blocks = remember(reply.text) { Markdown.blocks(reply.text) }
@@ -497,7 +488,7 @@ internal fun BubbleReply() {
                     .padding(Bubble.CARD_SHADOW_DP.dp)
                     .fillMaxWidth()
                     .heightIn(max = maxHeight.dp)
-                    .glass(RoundedCornerShape(24.dp), look, look.thick)
+                    .glass(RoundedCornerShape(12.dp), look, look.thick)
                     // A touch on the card gives a short reply its time to be read again.
                     .pointerInput(Unit) {
                         awaitEachGesture {
@@ -596,16 +587,16 @@ internal fun BubbleCard() {
     val haptics = LocalHapticFeedback.current
     AnimatedVisibility(
         visibleState = visible,
-        enter = scaleIn(spring(dampingRatio = 0.7f, stiffness = 500f), initialScale = 0.85f,
-            transformOrigin = TransformOrigin(0.5f, if (above) 1f else 0f)) + fadeIn(tween(160)),
-        exit = scaleOut(tween(180), targetScale = 0.9f) + fadeOut(tween(160)),
+        enter = scaleIn(spring(dampingRatio = 0.72f, stiffness = 900f), initialScale = 0.85f,
+            transformOrigin = TransformOrigin(0.5f, if (above) 1f else 0f)) + fadeIn(tween(120)),
+        exit = scaleOut(tween(150, easing = OUT), targetScale = 0.9f) + fadeOut(tween(130, easing = OUT)),
     ) {
         val question = last ?: return@AnimatedVisibility
         Column(
             Modifier
                 .padding(Bubble.CARD_SHADOW_DP.dp)
                 .fillMaxWidth()
-                .glass(RoundedCornerShape(24.dp), look, look.thick)
+                .glass(RoundedCornerShape(12.dp), look, look.thick)
                 .padding(18.dp),
         ) {
             Text(question.text, color = look.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, lineHeight = 21.sp)
@@ -624,6 +615,11 @@ internal fun BubbleCard() {
                     haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                     Natro.answer(true)
                 }
+            }
+            Spacer(Modifier.height(8.dp))
+            CardButton("Yes to all", SolidColor(WASH), SIGNAL, Modifier.fillMaxWidth()) {
+                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                Natro.answer(true, all = true)
             }
         }
     }

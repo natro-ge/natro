@@ -388,6 +388,13 @@ fn with_files(words: &str, files: &[String]) -> String {
 
 /// Whether a typed answer means yes; anything unclear is no. The brain's is_yes
 /// (server/natro_agent/server.py), with Georgian too.
+/// A typed "yes to all" ("all", "yes all"): the rest of the request's questions are yes too.
+pub(super) fn is_all(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    let words: Vec<&str> = lower.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    is_yes(text) && words.contains(&"all") || words == ["all"]
+}
+
 pub(super) fn is_yes(text: &str) -> bool {
     const YES: [&str; 15] = [
         "yes", "yeah", "yep", "sure", "ok", "okay", "confirm", "correct", "right", "go", "do",
@@ -426,6 +433,12 @@ pub(super) fn remember(typed: &mut Vec<String>, text: &str) -> bool {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_typed_yes_to_all() {
+        assert!(is_all("yes to all") && is_all("All") && is_all("ok, all of them"));
+        assert!(!is_all("yes") && !is_all("no, not all"));
+    }
 
     fn step(label: &str) -> Step {
         Step {

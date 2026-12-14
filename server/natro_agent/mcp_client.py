@@ -98,6 +98,7 @@ class MCPServers:
                 run=partial(self._call, client, tool.name),
                 source=name,
                 confirm="*" in confirm or tool.name in confirm,
+                outside=True,
             ))
 
     @staticmethod

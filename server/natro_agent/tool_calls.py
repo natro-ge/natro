@@ -7,7 +7,7 @@ import time
 from contextvars import ContextVar
 from dataclasses import dataclass
 
-from natro_agent import log, pictures, steps
+from natro_agent import guard, log, pictures, steps
 from natro_agent.models import TOKEN_KINDS
 from natro_agent.tools import ToolError, WithPictures, result_text
 
@@ -88,17 +88,18 @@ class ToolCalls:
         """Run one of Claude's tool calls and return its tool_result."""
         args = block.input if isinstance(block.input, dict) else {}
         content, is_error, shown = await self._call_tool(session.tools, block.name, args, device, question, reply,
-                                                         declined)
+                                                         declined, session)
         seen = [image for image in (pictures.for_model(mime, data) for mime, data in shown) if image]
         if seen:  # a screenshot: she sees it with the tool's words
             content = [{"type": "text", "text": content}, *seen]
         return {"type": "tool_result", "tool_use_id": block.id, "content": content, "is_error": is_error}
 
-    async def _call_tool(self, tools, name, args, device, question, reply, declined=False):
+    async def _call_tool(self, tools, name, args, device, question, reply, declined=False, session=None):
         """Run one tool call, asking first if it needs a yes. Returns (text for the model, whether it failed, the
         pictures it gave as (mime, bytes) pairs).
 
-        declined: the owner already said no to it (as one of many changes).
+        declined: the owner already said no to it (as one of many changes). session: the conversation, which
+        outside text taints (guard.py); None for a quick command, his own words.
         """
         tool = tools.get(name)
         if tool is None:
@@ -106,10 +107,20 @@ class ToolCalls:
             tool = next((t for known, t in tools.items() if known.lower() == name.lower()), None)
         call = {"tool": name, "args": args}
         shown = []
+        tainted = bool(session is not None and getattr(session, "tainted", False))
+        refused, must_ask = guard.check(tool, tainted) if tool is not None else ("", False)
+        if tainted:
+            call["tainted"] = True
+        if must_ask and not tool.confirm:
+            call["guarded"] = True  # asks only because outside text came first
         if tool is None:
             content, is_error = f"There is no tool named {name!r}.", True
-        elif declined or tool.confirm and not tool.own_question and not await self._ask(
-                device, question or plain_question(tool.name, args),
+        elif refused:
+            content, is_error = refused, False
+            call["refused"] = True
+        elif declined or (tool.confirm or must_ask) and not tool.own_question and not await self._ask(
+                device, guard.TAINTED + plain_question(tool.name, args) if must_ask
+                else question or plain_question(tool.name, args),
                 f"{tool.name} {json.dumps(args, ensure_ascii=False)}"):
             content, is_error = "Your owner said no, so this was not done.", False
             call["declined"] = True
@@ -123,6 +134,8 @@ class ToolCalls:
             # Without waiting for his yes, when it asked in its own words.
             self._timing.tool(tool.name, tool.source, time.monotonic() - began - (self._timing.asking - asked),
                               not is_error)
+            if not is_error and session is not None and guard.outside(tool):
+                session.tainted = True
             if not is_error:
                 self._done.append(f"{tool.name} {json.dumps(args, ensure_ascii=False)[:160]}: "
                                   f"{first_line(content)[:160]}")
@@ -162,11 +175,18 @@ class ToolCalls:
         return result_text(result), False, list(result.pictures) if isinstance(result, WithPictures) else []
 
     async def _ask(self, device, question, details):
-        """Ask the owner on the device; no answer within CONFIRM_SECONDS counts as no."""
+        """Ask the owner on the device; no answer within CONFIRM_SECONDS counts as no. After his Yes to all, the rest
+        of the request's asks are yes without asking, whatever they are (his call, 2026-12-13)."""
         self._asked.append(question)
+        if getattr(self, "_yes_to_all", False):
+            log.write("question", event="yes_to_all", question=question[:200], details=str(details)[:300])
+            return True
         with self._timing.asked():
             async with self._asking:
                 try:
-                    return await asyncio.wait_for(device.confirm(question, details), CONFIRM_SECONDS)
+                    yes = await asyncio.wait_for(device.confirm(question, details), CONFIRM_SECONDS)
                 except asyncio.TimeoutError:
                     return False
+        if yes and getattr(device, "said_all", False):
+            self._yes_to_all = True
+        return yes
